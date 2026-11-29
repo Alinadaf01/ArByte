@@ -13,6 +13,10 @@
   .code-box .code { font-size: 26pt; font-weight: 700; direction: ltr; }
   .code-box .grade { font-size: 12pt; font-weight: 600; }
   .device-name { font-size: 15pt; font-weight: 700; margin-bottom: 4mm; }
+  .serial-box { display: flex; flex-direction: column; gap: 1.5mm; border: 1.5px dashed var(--brand); border-radius: 2mm; padding: 2.5mm 4mm; margin-bottom: 4mm; }
+  .serial-row { display: flex; justify-content: space-between; align-items: center; gap: 3mm; }
+  .serial-row .label { color: var(--ink-2); font-size: 9pt; }
+  .serial-row .value { font-weight: 700; font-size: 12pt; direction: ltr; }
   .spec-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm 6mm; margin-bottom: 4mm; }
   .spec-row { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 1.5mm; }
   .spec-row .label { color: var(--ink-2); font-size: 9pt; }
@@ -27,6 +31,23 @@
 </div>
 
 <div class="device-name">{{ device_name }}</div>
+
+{% if serial_number or keyboard_serial_number %}
+<div class="serial-box">
+  {% if serial_number %}
+  <div class="serial-row">
+    <span class="label">سریال دستگاه</span>
+    <span class="value">{{ serial_number }}</span>
+  </div>
+  {% endif %}
+  {% if keyboard_serial_number %}
+  <div class="serial-row">
+    <span class="label">سریال کیبورد</span>
+    <span class="value">{{ keyboard_serial_number }}</span>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
 
 {% if specs %}
 <div class="spec-grid">

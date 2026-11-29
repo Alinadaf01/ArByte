@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText } from "lucide-react";
+import { FileText, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Chip } from "@/components/ui/Chip";
 import { Button } from "@/components/ui/Button";
@@ -14,9 +14,11 @@ import {
   useOrderDocuments,
 } from "@/pages/orders/useOrderDocuments";
 import {
+  addOrderDiscountLine,
   getOrder,
   fetchReceiptFile,
   type ReceiptFile,
+  removeOrderDiscountLine,
   replaceOrderItem,
   reviewReceipt,
   saveOrderSerials,
@@ -354,6 +356,7 @@ function PaymentBreakdownCard({ order }: { order: AdminOrder }) {
 
 interface UnitFormValues {
   serialNumber: string;
+  keyboardSerialNumber: string;
   warrantyMonths: string;
   testPeriodDays: string;
 }
@@ -370,6 +373,7 @@ function SerialsCard({ order }: { order: AdminOrder }) {
         unit.id,
         {
           serialNumber: unit.serialNumber ?? "",
+          keyboardSerialNumber: unit.keyboardSerialNumber ?? "",
           warrantyMonths: unit.warrantyMonthsOverride?.toString() ?? "",
           testPeriodDays: unit.testPeriodDaysOverride?.toString() ?? "",
         },
@@ -386,6 +390,7 @@ function SerialsCard({ order }: { order: AdminOrder }) {
           return {
             id: unit.id,
             serialNumber: v?.serialNumber ?? "",
+            keyboardSerialNumber: v?.keyboardSerialNumber ?? "",
             warrantyMonths: v?.warrantyMonths ? Number(v.warrantyMonths) : null,
             testPeriodDays: v?.testPeriodDays ? Number(v.testPeriodDays) : null,
           };
@@ -438,7 +443,7 @@ function SerialsCard({ order }: { order: AdminOrder }) {
                 {unit.certificateId}
               </p>
             </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <Input
                 dir="ltr"
                 aria-label={`سریال واحد ${index + 1}`}
@@ -446,6 +451,16 @@ function SerialsCard({ order }: { order: AdminOrder }) {
                 disabled={!editable}
                 value={values[unit.id]?.serialNumber ?? ""}
                 onChange={(e) => patch(unit.id, "serialNumber", e.target.value)}
+              />
+              <Input
+                dir="ltr"
+                aria-label={`سریال کیبورد واحد ${index + 1}`}
+                placeholder="سریال کیبورد — فقط سرفیس، اختیاری"
+                disabled={!editable}
+                value={values[unit.id]?.keyboardSerialNumber ?? ""}
+                onChange={(e) =>
+                  patch(unit.id, "keyboardSerialNumber", e.target.value)
+                }
               />
               <Input
                 type="number"
@@ -863,6 +878,141 @@ function ItemReplacePanel({
   );
 }
 
+/** درخواست مدیر — تخفیف روی سفارشی که قبلاً ثبت شده (مثلاً هم‌زمان با
+ * جایگزینی قلم، بدون نیاز به لغو و ثبت دستی از نو). */
+function DiscountLinesSection({ order }: { order: AdminOrder }) {
+  const toast = useToast();
+  const invalidate = useInvalidateOrder(order.id);
+  const [adding, setAdding] = useState(false);
+  const [label, setLabel] = useState("");
+  const [amount, setAmount] = useState("");
+  const [removingId, setRemovingId] = useState<number | null>(null);
+  const editable = ORDER_EDITABLE_STATUSES.has(order.status);
+
+  const addMutation = useMutation({
+    mutationFn: () =>
+      addOrderDiscountLine(order.id, {
+        label: label.trim(),
+        amount: Number(amount),
+      }),
+    onSuccess: () => {
+      invalidate();
+      toast.showSuccess("تخفیف اضافه شد.");
+      setLabel("");
+      setAmount("");
+      setAdding(false);
+    },
+    onError: (error: unknown) =>
+      toast.showError(
+        error instanceof Error ? error.message : "افزودن تخفیف ناموفق بود.",
+      ),
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: (lineId: number) => {
+      setRemovingId(lineId);
+      return removeOrderDiscountLine(order.id, lineId);
+    },
+    onSuccess: () => {
+      invalidate();
+      toast.showSuccess("تخفیف حذف شد.");
+    },
+    onError: (error: unknown) =>
+      toast.showError(
+        error instanceof Error ? error.message : "حذف تخفیف ناموفق بود.",
+      ),
+    onSettled: () => setRemovingId(null),
+  });
+
+  return (
+    <>
+      {order.discountLines.length > 0
+        ? order.discountLines.map((line) => (
+            <div
+              key={line.id}
+              className="flex items-center justify-between gap-2 text-slate-400"
+            >
+              <span>{line.label}</span>
+              <span className="flex items-center gap-2">
+                -{formatPrice(line.amount)}
+                {editable && (
+                  <button
+                    type="button"
+                    className="inline-flex size-5 items-center justify-center rounded-md text-slate-500 transition-colors hover:text-danger"
+                    aria-label={`حذف تخفیف ${line.label}`}
+                    disabled={removeMutation.isPending}
+                    onClick={() => removeMutation.mutate(line.id)}
+                  >
+                    {removingId === line.id && removeMutation.isPending ? (
+                      "…"
+                    ) : (
+                      <Trash2 className="size-3.5" />
+                    )}
+                  </button>
+                )}
+              </span>
+            </div>
+          ))
+        : order.discountTotal > 0 && (
+            <div className="flex justify-between text-slate-400">
+              <span>تخفیف</span>
+              <span>-{formatPrice(order.discountTotal)}</span>
+            </div>
+          )}
+      {editable &&
+        (adding ? (
+          <div className="flex flex-col gap-2 rounded-lg border border-white/[0.06] bg-ink-800/40 p-2.5 sm:flex-row sm:items-center">
+            <Input
+              placeholder="برچسب تخفیف"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              className="!h-8 !text-xs"
+            />
+            <Input
+              type="number"
+              min={1}
+              dir="ltr"
+              placeholder="مبلغ (تومان)"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="!h-8 !text-xs sm:w-40"
+            />
+            <div className="flex justify-end gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={addMutation.isPending}
+                onClick={() => setAdding(false)}
+              >
+                انصراف
+              </Button>
+              <Button
+                size="sm"
+                disabled={
+                  !label.trim() ||
+                  !(Number(amount) > 0) ||
+                  addMutation.isPending
+                }
+                onClick={() => addMutation.mutate()}
+              >
+                {addMutation.isPending ? "در حال ذخیره…" : "افزودن"}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="flex items-center gap-1 self-start text-xs font-semibold text-brand-300 underline"
+            onClick={() => setAdding(true)}
+          >
+            <Plus className="size-3.5" strokeWidth={1.8} />
+            افزودن ردیف تخفیف
+          </button>
+        ))}
+    </>
+  );
+}
+
 function InfoRow({
   label,
   value,
@@ -1047,22 +1197,7 @@ export default function OrderDetailPage() {
             <span>جمع جزء</span>
             <span>{formatPrice(order.subtotal)}</span>
           </div>
-          {order.discountLines.length > 0 ? (
-            order.discountLines.map((line) => (
-              <div
-                key={line.id}
-                className="flex justify-between text-slate-400"
-              >
-                <span>{line.label}</span>
-                <span>-{formatPrice(line.amount)}</span>
-              </div>
-            ))
-          ) : order.discountTotal > 0 ? (
-            <div className="flex justify-between text-slate-400">
-              <span>تخفیف</span>
-              <span>-{formatPrice(order.discountTotal)}</span>
-            </div>
-          ) : null}
+          <DiscountLinesSection order={order} />
           <div className="flex justify-between text-slate-400">
             <span>هزینه ارسال</span>
             <span>{formatPrice(order.shippingCost)}</span>

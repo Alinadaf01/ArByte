@@ -52,6 +52,33 @@ class AdminDeviceLabelTests(AdminApiTestMixin, APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "application/pdf")
 
+    def test_serial_and_keyboard_serial_saved_and_printed_on_pdf(self):
+        """درخواست مدیر — سریال دستگاه/کیبورد روی خود لیبل چاپ شود تا بعد
+        از فروش راحت از روی برچسب در ثبت سریال گارانتی کپی شود."""
+        response = self.client.post(
+            reverse("admin-device-label-list"),
+            {
+                "code": "1415",
+                "device_name": "Surface Laptop Studio 2",
+                "serial_number": "SN-DEVICE-001",
+                "keyboard_serial_number": "SN-KB-001",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["serial_number"], "SN-DEVICE-001")
+        self.assertEqual(response.data["keyboard_serial_number"], "SN-KB-001")
+
+        label = DeviceLabel.objects.get(code="1415")
+        from apps.documents.device_label import build_device_label_context
+
+        ctx = build_device_label_context(label)
+        self.assertEqual(ctx["serial_number"], "SN-DEVICE-001")
+        self.assertEqual(ctx["keyboard_serial_number"], "SN-KB-001")
+
+        pdf_response = self.client.get(reverse("admin-device-label-pdf", args=[label.pk]))
+        self.assertEqual(pdf_response.status_code, 200)
+
     def test_delete(self):
         label = DeviceLabel.objects.create(code="1414", device_name="Device C")
         response = self.client.delete(reverse("admin-device-label-detail", args=[label.pk]))

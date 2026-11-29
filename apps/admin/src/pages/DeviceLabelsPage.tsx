@@ -30,6 +30,8 @@ const PAGE_SIZE = 20;
 const EMPTY_DRAFT: DeviceLabelFormValues = {
   code: "",
   deviceName: "",
+  serialNumber: "",
+  keyboardSerialNumber: "",
   modelNumber: "",
   cpu: "",
   ram: "",
@@ -56,6 +58,8 @@ function DeviceLabelForm({
       ? {
           code: label.code,
           deviceName: label.deviceName,
+          serialNumber: label.serialNumber,
+          keyboardSerialNumber: label.keyboardSerialNumber,
           modelNumber: label.modelNumber,
           cpu: label.cpu,
           ram: label.ram,
@@ -112,6 +116,30 @@ function DeviceLabelForm({
             required
             value={draft.deviceName}
             onChange={(e) => set("deviceName", e.target.value)}
+          />
+        </Field>
+        <Field
+          label="سریال دستگاه"
+          htmlFor="dl-serial"
+          hint="برای کپی راحت موقع ثبت سریال گارانتی بعد از فروش"
+        >
+          <Input
+            id="dl-serial"
+            dir="ltr"
+            value={draft.serialNumber}
+            onChange={(e) => set("serialNumber", e.target.value)}
+          />
+        </Field>
+        <Field
+          label="سریال کیبورد"
+          htmlFor="dl-keyboard-serial"
+          hint="فقط سرفیس — اختیاری"
+        >
+          <Input
+            id="dl-keyboard-serial"
+            dir="ltr"
+            value={draft.keyboardSerialNumber}
+            onChange={(e) => set("keyboardSerialNumber", e.target.value)}
           />
         </Field>
         <Field label="مدل" htmlFor="dl-model">
@@ -325,13 +353,14 @@ export default function DeviceLabelsPage() {
                   <tr className="border-b border-white/[0.06] text-[11px] text-slate-500">
                     <th className="px-6 py-3 font-medium">کد</th>
                     <th className="px-4 py-3 font-medium">دستگاه</th>
+                    <th className="px-4 py-3 font-medium">سریال</th>
                     <th className="px-4 py-3 font-medium">گرید</th>
                     <th className="px-4 py-3 font-medium">ثبت</th>
                     <th className="px-4 py-3 font-medium">عملیات</th>
                   </tr>
                 </thead>
                 {isPending ? (
-                  <TableSkeleton rows={6} cols={5} />
+                  <TableSkeleton rows={6} cols={6} />
                 ) : (
                   <tbody className="divide-y divide-white/[0.04]">
                     {labels.map((label) => (
@@ -344,6 +373,12 @@ export default function DeviceLabelsPage() {
                         </td>
                         <td className="px-4 py-3 text-slate-300">
                           {label.deviceName}
+                        </td>
+                        <td
+                          className="px-4 py-3 font-mono text-[11px] text-slate-400"
+                          dir="ltr"
+                        >
+                          {label.serialNumber || "—"}
                         </td>
                         <td className="px-4 py-3 text-slate-400">
                           {label.gradeDisplay || "—"}

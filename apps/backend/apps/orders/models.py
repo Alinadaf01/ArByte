@@ -327,6 +327,9 @@ class OrderItemUnit(models.Model):
 
     order_item = models.ForeignKey(OrderItem, on_delete=models.CASCADE, related_name="units")
     serial_number = models.CharField(max_length=100, blank=True, null=True)
+    # درخواست مدیر — دستگاه‌های سرفیس کیبورد (تایپ‌کاور) جدا با سریال خودش
+    # دارند؛ اختیاری و مستقل از serial_number اصلی دستگاه.
+    keyboard_serial_number = models.CharField(max_length=100, blank=True, null=True)
     certificate_id = models.CharField(max_length=20, unique=True, default=_generate_certificate_id)
     # درخواست مدیر — بعضی مشتری‌ها گارانتی/مهلت تست غیر از پیش‌فرض محصول/سایت
     # می‌گیرند (مثلاً ۳ ماه به‌جای گارانتی استاندارد محصول). خالی یعنی از
@@ -344,6 +347,11 @@ class OrderItemUnit(models.Model):
                 Upper("serial_number"),
                 condition=Q(serial_number__isnull=False) & ~Q(serial_number=""),
                 name="orderitemunit_serial_unique_ci",
+            ),
+            models.UniqueConstraint(
+                Upper("keyboard_serial_number"),
+                condition=Q(keyboard_serial_number__isnull=False) & ~Q(keyboard_serial_number=""),
+                name="orderitemunit_keyboard_serial_unique_ci",
             ),
         ]
 

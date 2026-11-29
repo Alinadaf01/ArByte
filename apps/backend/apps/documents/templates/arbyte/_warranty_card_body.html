@@ -45,6 +45,12 @@
         <span class="c-spec-value c-code">{{ card.serial_number }}</span>
       </div>
       {% endif %}
+      {% if card.keyboard_serial_number %}
+      <div class="c-spec c-spec-serial">
+        <span class="c-spec-label">سریال کیبورد</span>
+        <span class="c-spec-value c-code">{{ card.keyboard_serial_number }}</span>
+      </div>
+      {% endif %}
       {% for spec in card.key_specs %}
       <div class="c-spec">
         <span class="c-spec-label">{{ spec.label|default:"مشخصات" }}</span>

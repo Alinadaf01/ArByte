@@ -2,6 +2,8 @@ export interface AdminDeviceLabel {
   id: string;
   code: string;
   deviceName: string;
+  serialNumber: string;
+  keyboardSerialNumber: string;
   modelNumber: string;
   cpu: string;
   ram: string;

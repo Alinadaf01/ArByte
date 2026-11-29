@@ -14,6 +14,12 @@ class DeviceLabel(models.Model):
 
     code = models.CharField(max_length=20, unique=True)
     device_name = models.CharField(max_length=200)
+    # درخواست مدیر — سریال دستگاه/کیبورد همین موقع (قبل از فروش) روی خود
+    # لیبل چاپ می‌شود تا بعد از فروش، موقع ثبت سریال گارانتی، از روی برچسب
+    # چسبیده به دستگاه خوانده شود — نه فیلد سیستمیِ یکتا (آن OrderItemUnit
+    # است)، صرفاً یادداشتِ از پیش‌نوشته برای کپی راحت‌تر.
+    serial_number = models.CharField(max_length=100, blank=True)
+    keyboard_serial_number = models.CharField(max_length=100, blank=True)
     model_number = models.CharField(max_length=100, blank=True)
     cpu = models.CharField(max_length=150, blank=True)
     ram = models.CharField(max_length=100, blank=True)

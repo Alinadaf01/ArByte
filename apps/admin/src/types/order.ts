@@ -28,6 +28,7 @@ export const STATUS_TONE: Record<
 export interface OrderUnit {
   id: number;
   serialNumber: string | null;
+  keyboardSerialNumber: string | null;
   certificateId: string;
   warrantyMonthsOverride: number | null;
   testPeriodDaysOverride: number | null;

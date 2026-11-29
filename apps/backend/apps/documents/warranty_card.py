@@ -101,6 +101,7 @@ def build_warranty_card(unit: OrderItemUnit) -> dict:
         "product_condition": CONDITION_LABELS.get(product.condition, "") if product else "",
         "key_specs": _key_specs(item),
         "serial_number": unit.serial_number or "",
+        "keyboard_serial_number": unit.keyboard_serial_number or "",
         "purchase_date": format_jalali_date_fa(order.paid_at or order.created_at),
         "test_period_days": test_period_days,
         "test_period_days_fa": to_persian_digits(str(test_period_days)),

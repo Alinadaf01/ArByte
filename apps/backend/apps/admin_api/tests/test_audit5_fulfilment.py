@@ -82,6 +82,39 @@ class FulfilmentAtomicityTests(AdminApiTestMixin, APITestCase):
             self.assertEqual(self.client.post(url, body, format="json").status_code, 400)
         self.assertFalse(Shipment.objects.filter(order=self.order).exists())
 
+    def test_keyboard_serial_saved_independently_of_device_serial(self):
+        """درخواست مدیر — دستگاه‌های سرفیس کیبورد (تایپ‌کاور) جدا سریال
+        دارند؛ اختیاری و مستقل از سریال اصلی دستگاه."""
+        units = self._paid(self.order)
+        response = self._serials(
+            self.order,
+            [
+                {"id": units[0].pk, "serial_number": "SN-DEV-1", "keyboard_serial_number": "SN-KB-1"},
+                {"id": units[1].pk, "serial_number": "SN-DEV-2"},
+            ],
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        units[0].refresh_from_db()
+        units[1].refresh_from_db()
+        self.assertEqual(units[0].keyboard_serial_number, "SN-KB-1")
+        self.assertIsNone(units[1].keyboard_serial_number)
+
+        from apps.documents.warranty_card import build_warranty_card
+
+        card = build_warranty_card(units[0])
+        self.assertEqual(card["keyboard_serial_number"], "SN-KB-1")
+
+    def test_duplicate_keyboard_serial_rejected(self):
+        units = self._paid(self.order)
+        response = self._serials(
+            self.order,
+            [
+                {"id": units[0].pk, "serial_number": "SN-A", "keyboard_serial_number": "kb-dup"},
+                {"id": units[1].pk, "serial_number": "SN-B", "keyboard_serial_number": "KB-DUP"},
+            ],
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_full_flow_serial_ship_warranty(self):
         units = self._paid(self.order)
         self.assertEqual(self._serials(self.order, [{"id": u.pk, "serial_number": f"S-{u.pk}"} for u in units]).status_code, 200)

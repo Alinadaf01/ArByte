@@ -61,6 +61,7 @@ def set_serials(order_pk: int, rows: list[dict], *, editable_statuses: set[str])
     units = {u.pk: u for u in OrderItemUnit.objects.filter(order_item__order=order)}
 
     changes: dict[int, str | None] = {}
+    keyboard_changes: dict[int, str | None] = {}
     overrides: dict[int, tuple[int | None, int | None]] = {}
     for row in rows:
         try:
@@ -70,37 +71,44 @@ def set_serials(order_pk: int, rows: list[dict], *, editable_statuses: set[str])
         if unit_id not in units:
             raise FulfilmentError("واحد متعلق به این سفارش نیست.")
         changes[unit_id] = str(row.get("serial_number", "") or "").strip() or None
+        # درخواست مدیر — سریال کیبورد سرفیس، اختیاری و جدا از سریال دستگاه.
+        keyboard_changes[unit_id] = str(row.get("keyboard_serial_number", "") or "").strip() or None
         overrides[unit_id] = (
             _parse_override(row.get("warranty_months")),
             _parse_override(row.get("test_period_days")),
         )
 
-    final = {pk: changes.get(pk, unit.serial_number or None) for pk, unit in units.items()}
-    seen: set[str] = set()
-    for serial in filter(None, final.values()):
-        if serial.upper() in seen:
-            raise FulfilmentError(f"سریال «{serial}» در این سفارش تکراری است.")
-        seen.add(serial.upper())
-    new_serials = {s.upper() for pk, s in changes.items() if s}
-    if new_serials:
-        clash = (
-            OrderItemUnit.objects.annotate(serial_upper=Upper("serial_number"))
-            .filter(serial_upper__in=new_serials)
-            .exclude(pk__in=units.keys())
-            .values_list("serial_number", flat=True)
-            .first()
-        )
-        if clash:
-            raise FulfilmentError(f"سریال «{clash}» قبلاً برای سفارش دیگری ثبت شده است.")
+    def _check_duplicates(field: str, pending: dict[int, str | None]) -> None:
+        final = {pk: pending.get(pk, getattr(unit, field) or None) for pk, unit in units.items()}
+        seen: set[str] = set()
+        for serial in filter(None, final.values()):
+            if serial.upper() in seen:
+                raise FulfilmentError(f"سریال «{serial}» در این سفارش تکراری است.")
+            seen.add(serial.upper())
+        new_serials = {s.upper() for s in pending.values() if s}
+        if new_serials:
+            clash = (
+                OrderItemUnit.objects.annotate(serial_upper=Upper(field))
+                .filter(serial_upper__in=new_serials)
+                .exclude(pk__in=units.keys())
+                .values_list(field, flat=True)
+                .first()
+            )
+            if clash:
+                raise FulfilmentError(f"سریال «{clash}» قبلاً برای سفارش دیگری ثبت شده است.")
+
+    _check_duplicates("serial_number", changes)
+    _check_duplicates("keyboard_serial_number", keyboard_changes)
 
     for pk, serial in changes.items():
         units[pk].serial_number = serial
+        units[pk].keyboard_serial_number = keyboard_changes[pk]
         units[pk].warranty_months_override, units[pk].test_period_days_override = overrides[pk]
     try:
         with transaction.atomic():
             OrderItemUnit.objects.bulk_update(
                 [units[pk] for pk in changes],
-                ["serial_number", "warranty_months_override", "test_period_days_override"],
+                ["serial_number", "keyboard_serial_number", "warranty_months_override", "test_period_days_override"],
             )
     except IntegrityError as exc:  # رقابت هم‌زمان با یک ثبت دیگر — قید یکتای دیتابیس
         raise FulfilmentError("این سریال هم‌زمان برای واحد دیگری ثبت شد؛ دوباره تلاش کنید.") from exc

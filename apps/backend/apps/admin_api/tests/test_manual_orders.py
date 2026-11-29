@@ -258,6 +258,52 @@ class AdminOrderEditTests(AdminApiTestMixin, APITestCase):
         response = self._replace_item()
         self.assertEqual(response.status_code, 400)
 
+    def _add_discount(self, **overrides):
+        payload = {"label": "تخفیف نقدی", "amount": 500_000}
+        payload.update(overrides)
+        return self.client.post(
+            reverse("admin-order-discount-line-create", args=[self.order.pk]), payload, format="json"
+        )
+
+    def test_add_discount_line_on_existing_order(self):
+        """درخواست مدیر — مثل امیرحسین فهیم‌نیا: جایگزینی قلم همراه با
+        تخفیف نقدی روی همان سفارش، بدون لغو و ثبت دستی از نو."""
+        self._replace_item()
+        response = self._add_discount(label="تخفیف نقدی", amount=500_000)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.discount_total, 500_000)
+        self.assertEqual(self.order.final_total, 150_000_000 - 500_000)
+        self.assertEqual(response.data["discount_lines"][0]["label"], "تخفیف نقدی")
+
+    def test_add_discount_line_missing_label_rejected(self):
+        response = self._add_discount(label="", amount=500_000)
+        self.assertEqual(response.status_code, 400)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.discount_total, 0)
+
+    def test_add_discount_line_exceeding_subtotal_rejected(self):
+        response = self._add_discount(amount=999_999_999)
+        self.assertEqual(response.status_code, 400)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.discount_total, 0)
+
+    def test_add_discount_line_rejected_after_shipped(self):
+        self._advance_to_shipped()
+        response = self._add_discount()
+        self.assertEqual(response.status_code, 400)
+
+    def test_remove_discount_line(self):
+        add_response = self._add_discount()
+        line_id = add_response.data["discount_lines"][0]["id"]
+        response = self.client.delete(
+            reverse("admin-order-discount-line-delete", args=[self.order.pk, line_id])
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.discount_total, 0)
+        self.assertEqual(self.order.final_total, 91_900_000)
+
 
 class WarrantyCardOverrideTests(AdminApiTestMixin, APITestCase):
     """ثبت سریال با مهلت تست/گارانتی اختصاصی (مستقل از پیش‌فرض محصول)."""

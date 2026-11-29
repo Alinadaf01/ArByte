@@ -24,6 +24,8 @@ def build_device_label_context(label) -> dict:
         {
             "code": label.code,
             "device_name": label.device_name,
+            "serial_number": label.serial_number,
+            "keyboard_serial_number": label.keyboard_serial_number,
             "specs": [(name, value) for name, value in specs if value],
             "battery_line": " · ".join(battery_parts),
             "storage_health_line": storage_line,

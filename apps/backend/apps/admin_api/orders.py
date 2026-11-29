@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 from apps.catalog.models import ProductVariant
 from apps.orders import fulfilment, order_status, payment_state
 from apps.orders import services as order_services
-from apps.orders.models import Order, OrderItem, Payment
+from apps.orders.models import Order, OrderDiscountLine, OrderItem, Payment
 from apps.orders.order_status import InvalidOrderTransition, MissingSerialNumbers
 from apps.orders.services import CheckoutError, InsufficientStockCheckoutError
 from apps.users.models import User, phone_validator
@@ -46,6 +46,7 @@ _INVOICEABLE_STATUSES = {"PAID", "PROCESSING", "READY_TO_SHIP", "SHIPPED", "DELI
 class AdminOrderUnitSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     serial_number = serializers.CharField(allow_null=True)
+    keyboard_serial_number = serializers.CharField(allow_null=True)
     certificate_id = serializers.CharField()
     warranty_months_override = serializers.IntegerField(allow_null=True)
     test_period_days_override = serializers.IntegerField(allow_null=True)
@@ -650,6 +651,55 @@ class AdminOrderReplaceItemView(APIView):
                     "quantity": item.quantity,
                 },
             },
+        )
+        order = Order.objects.select_related("user", "shipment").prefetch_related(*ORDER_PREFETCH).get(pk=order.pk)
+        return Response(AdminOrderSerializer(order).data)
+
+
+class AdminOrderDiscountLineCreateView(APIView):
+    """درخواست مدیر — تخفیف روی سفارشی که قبلاً ثبت شده (مثلاً هم‌زمان با
+    جایگزینی قلم) بدون نیاز به لغو و ثبت دستی از نو."""
+
+    permission_classes = [require_section("orders", action="edit")]
+
+    def post(self, request, pk):
+        order = get_object_or_404(Order, pk=pk)
+        data = request.data
+        label = str(data.get("label", "") or "").strip()
+        try:
+            amount = int(data.get("amount") or 0)
+        except (TypeError, ValueError):
+            return Response({"detail": "مبلغ تخفیف نامعتبر است."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            order_services.admin_add_order_discount_line(order=order, label=label, amount=amount)
+        except CheckoutError as exc:
+            return Response({"detail": exc.message}, status=status.HTTP_400_BAD_REQUEST)
+
+        log_admin_action(
+            user=request.user, action="add_discount_line", model_name="Order", object_id=order.pk,
+            changes={"label": label, "amount": amount},
+        )
+        order = Order.objects.select_related("user", "shipment").prefetch_related(*ORDER_PREFETCH).get(pk=order.pk)
+        return Response(AdminOrderSerializer(order).data, status=status.HTTP_201_CREATED)
+
+
+class AdminOrderDiscountLineDeleteView(APIView):
+    permission_classes = [require_section("orders", action="edit")]
+
+    def delete(self, request, pk, line_id):
+        order = get_object_or_404(Order, pk=pk)
+        discount_line = get_object_or_404(OrderDiscountLine, pk=line_id, order=order)
+        label, amount = discount_line.label, discount_line.amount
+
+        try:
+            order_services.admin_remove_order_discount_line(order=order, discount_line=discount_line)
+        except CheckoutError as exc:
+            return Response({"detail": exc.message}, status=status.HTTP_400_BAD_REQUEST)
+
+        log_admin_action(
+            user=request.user, action="remove_discount_line", model_name="Order", object_id=order.pk,
+            changes={"label": label, "amount": amount},
         )
         order = Order.objects.select_related("user", "shipment").prefetch_related(*ORDER_PREFETCH).get(pk=order.pk)
         return Response(AdminOrderSerializer(order).data)

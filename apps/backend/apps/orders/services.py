@@ -591,6 +591,46 @@ def admin_replace_order_item(
     return order
 
 
+@transaction.atomic
+def admin_add_order_discount_line(*, order: Order, label: str, amount: int) -> Order:
+    """درخواست مدیر — مثلاً جایگزینی محصول همراه با تخفیف نقدی روی همان
+    سفارش (مثل امیرحسین فهیم‌نیا: قلم ۲۰۱۷ با ۲۰۲۰ جایگزین شد + ۵۰۰هزار
+    تومان تخفیف) — بدون این‌که ادمین مجبور شود سفارش را لغو و از نو دستی
+    ثبت کند. همان قانون admin_create_order (برچسب الزامی، مبلغ مثبت، مجموع
+    تخفیف‌ها از جمع جزء بیشتر نشود)."""
+    from .models import OrderDiscountLine
+
+    if order.status not in EDITABLE_ORDER_STATUSES:
+        raise CheckoutError("VALIDATION_ERROR", "تخفیف این سفارش در وضعیت فعلی قابل ثبت نیست.")
+    label = label.strip()
+    if not label or amount <= 0:
+        raise CheckoutError("VALIDATION_ERROR", "برچسب و مبلغ تخفیف الزامی‌اند.", field="amount")
+    new_discount_total = order.discount_total + amount
+    if new_discount_total > order.subtotal:
+        raise CheckoutError("VALIDATION_ERROR", "مجموع تخفیف‌ها نمی‌تواند از جمع سفارش بیشتر باشد.", field="amount")
+
+    OrderDiscountLine.objects.create(order=order, label=label, amount=amount)
+    order.discount_total = new_discount_total
+    order.final_total = order.subtotal - new_discount_total
+    order.save(update_fields=["discount_total", "final_total", "updated_at"])
+    return order
+
+
+@transaction.atomic
+def admin_remove_order_discount_line(*, order: Order, discount_line) -> Order:
+    if order.status not in EDITABLE_ORDER_STATUSES:
+        raise CheckoutError("VALIDATION_ERROR", "تخفیف این سفارش در وضعیت فعلی قابل حذف نیست.")
+    if discount_line.order_id != order.pk:
+        raise CheckoutError("VALIDATION_ERROR", "این ردیف تخفیف به این سفارش تعلق ندارد.")
+
+    amount = discount_line.amount
+    discount_line.delete()
+    order.discount_total = order.discount_total - amount
+    order.final_total = order.subtotal - order.discount_total
+    order.save(update_fields=["discount_total", "final_total", "updated_at"])
+    return order
+
+
 # ---------- کارت‌به‌کارت (§۳) ----------
 
 MAX_RECEIPT_SIZE_BYTES = 5 * 1024 * 1024  # ۵ مگابایت

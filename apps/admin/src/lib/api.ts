@@ -331,6 +331,33 @@ export async function replaceOrderItem(
   return res.json();
 }
 
+/** درخواست مدیر — تخفیف روی سفارشی که قبلاً ثبت شده (مثلاً هم‌زمان با جایگزینی قلم). */
+export async function addOrderDiscountLine(
+  orderId: string,
+  body: { label: string; amount: number },
+): Promise<AdminOrder> {
+  const res = await authorizedFetch(`/orders/${orderId}/discount-lines/`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  if (!res.ok)
+    throw new Error(await readErrorDetail(res, "افزودن تخفیف ناموفق بود."));
+  return res.json();
+}
+
+export async function removeOrderDiscountLine(
+  orderId: string,
+  lineId: number,
+): Promise<AdminOrder> {
+  const res = await authorizedFetch(
+    `/orders/${orderId}/discount-lines/${lineId}/`,
+    { method: "DELETE" },
+  );
+  if (!res.ok)
+    throw new Error(await readErrorDetail(res, "حذف تخفیف ناموفق بود."));
+  return res.json();
+}
+
 /** F-01 §۳ — یک مسیر برای همه‌ی گذارهای دستی؛ SHIPPED شرکت ارسال و کد رهگیری می‌خواهد. */
 export async function transitionOrder(
   id: string,
@@ -357,6 +384,7 @@ export async function saveOrderSerials(
   units: {
     id: number;
     serialNumber: string;
+    keyboardSerialNumber?: string;
     warrantyMonths?: number | null;
     testPeriodDays?: number | null;
   }[],
