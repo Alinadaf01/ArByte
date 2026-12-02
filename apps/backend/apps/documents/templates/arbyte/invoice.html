@@ -73,6 +73,37 @@
 </div>
 <div class="footnote" style="text-align:end; margin-top:2mm;">{{ total_in_words }}</div>
 
+{% if price_usd_fa %}
+<div class="section-title">تسویه دلاری</div>
+<div class="card" style="font-size:9pt;">
+  <div style="display:flex; justify-content:space-between; margin-bottom:3mm; font-weight:700;">
+    <span>قیمت توافقی (دلاری)</span><span class="ltr">{{ price_usd_fa }}</span>
+  </div>
+  <table>
+    <thead>
+      <tr><th>تاریخ</th><th class="num">مبلغ</th><th class="num">نرخ (تومان)</th><th class="num">معادل تومانی</th></tr>
+    </thead>
+    <tbody>
+      {% for p in usd_payments %}
+      <tr>
+        <td>{{ p.date }}</td>
+        <td class="num ltr">{{ p.amount_usd_fa }}</td>
+        <td class="num ltr">{{ p.fx_rate_fa }}</td>
+        <td class="num">{{ p.amount_toman_fa }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div style="display:flex; justify-content:space-between; margin-top:3mm; font-weight:700;">
+    {% if usd_settled %}
+      <span>تسویه شده</span><span class="ltr">{{ usd_paid_total_fa }}</span>
+    {% else %}
+      <span>مانده بدهی (دلاری)</span><span class="ltr">{{ usd_outstanding_fa }}</span>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
 {% if payment or tracking_code or shipping_method_name %}
 <div class="section-title">پرداخت و ارسال</div>
 <div class="card" style="display:grid; grid-template-columns:1fr 1fr; gap:2mm 6mm; font-size:9pt;">

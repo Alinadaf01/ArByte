@@ -77,6 +77,11 @@ import type {
   AdminDeviceLabel,
   DeviceLabelFormValues,
 } from "@/types/deviceLabel";
+import type { ProformaInvoice } from "@/types/proforma";
+import type {
+  MonthlyProfitRow,
+  UsdWalletTransaction,
+} from "@/types/accounting";
 import type {
   MarketingAudienceUser,
   MarketingCampaignResult,
@@ -446,6 +451,49 @@ export async function createManualOrder(
   });
   if (!res.ok)
     throw new Error(await readErrorDetail(res, "ثبت سفارش دستی ناموفق بود."));
+  return res.json();
+}
+
+/** درخواست مدیر — پیش‌فروش دلاری (مثلاً لپ‌تاپ آکبند با قیمت دلاری با
+ * مشتری توافق‌شده). قسط اول همین‌جا ثبت می‌شود؛ قسط‌های بعدی از
+ * addUsdPayment روی همین سفارش. */
+export interface UsdPresaleOrderInput {
+  mobile: string;
+  recipientName: string;
+  shippingProvince: string;
+  shippingCity: string;
+  shippingAddressLine: string;
+  shippingPostalCode?: string;
+  variantId: string;
+  priceUsd: string;
+  initialPaymentUsd: string;
+  initialFxRateToman: number;
+}
+
+export async function createUsdPresaleOrder(
+  data: UsdPresaleOrderInput,
+): Promise<AdminOrder> {
+  const res = await authorizedFetch("/orders/usd-presale/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+  if (!res.ok)
+    throw new Error(
+      await readErrorDetail(res, "ثبت سفارش پیش‌فروش دلاری ناموفق بود."),
+    );
+  return res.json();
+}
+
+export async function addUsdPayment(
+  orderId: string,
+  body: { amountUsd: string; fxRateToman: number; note?: string },
+): Promise<AdminOrder> {
+  const res = await authorizedFetch(`/orders/${orderId}/usd-payments/`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  if (!res.ok)
+    throw new Error(await readErrorDetail(res, "ثبت قسط دلاری ناموفق بود."));
   return res.json();
 }
 
@@ -1401,6 +1449,149 @@ export async function deleteDeviceLabel(id: string): Promise<void> {
     method: "DELETE",
   });
   await throwIfError(res, "حذف لیبل ناموفق بود.");
+}
+
+// ---------------------------------------------------------------------------
+// پیش‌فاکتور (مشتری شرکتی — فقط PDF، سفارش واقعی نمی‌سازد)
+// ---------------------------------------------------------------------------
+
+export interface ProformaItemInput {
+  variantId?: string;
+  productName?: string;
+  sku?: string;
+  unitPrice: number;
+  quantity: number;
+}
+
+export interface ProformaInput {
+  companyName: string;
+  companyNationalId?: string;
+  companyEconomicCode?: string;
+  companyRegistrationNumber?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactAddress?: string;
+  note?: string;
+  validUntil?: string;
+  items: ProformaItemInput[];
+}
+
+export async function listProforma(params: {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+}): Promise<PaginatedResponse<ProformaInvoice>> {
+  return parseOrThrow(
+    await authorizedFetch(`/proforma/${buildQuery(params)}`),
+    "دریافت پیش‌فاکتورها ناموفق بود.",
+  );
+}
+
+export async function createProforma(
+  data: ProformaInput,
+): Promise<ProformaInvoice> {
+  const res = await authorizedFetch("/proforma/", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+  return parseOrThrow(res, "ثبت پیش‌فاکتور ناموفق بود.");
+}
+
+export async function updateProforma(
+  id: string,
+  data: Partial<ProformaInput>,
+): Promise<ProformaInvoice> {
+  const res = await authorizedFetch(`/proforma/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+  return parseOrThrow(res, "ویرایش پیش‌فاکتور ناموفق بود.");
+}
+
+export async function deleteProforma(id: string): Promise<void> {
+  const res = await authorizedFetch(`/proforma/${id}/`, { method: "DELETE" });
+  await throwIfError(res, "حذف پیش‌فاکتور ناموفق بود.");
+}
+
+export const downloadProformaPdf = (id: string, number: string) =>
+  downloadPdf(`/proforma/${id}/pdf/`, `proforma-${number}.pdf`);
+
+export async function convertProformaToOrder(
+  id: string,
+  body: {
+    mobile: string;
+    recipientName: string;
+    shippingProvince: string;
+    shippingCity: string;
+    shippingAddressLine: string;
+    shippingPostalCode?: string;
+  },
+): Promise<{ orderId: string; orderNumber: string }> {
+  const res = await authorizedFetch(`/proforma/${id}/convert/`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  return parseOrThrow(res, "تبدیل پیش‌فاکتور به سفارش ناموفق بود.");
+}
+
+// ---------------------------------------------------------------------------
+// حسابداری — بهای تمام‌شده‌ی قلم، کیف دلاری، گزارش ماهانه‌ی سود
+// ---------------------------------------------------------------------------
+
+export async function setOrderItemCost(
+  orderId: string,
+  itemId: number,
+  body: {
+    currency: "USD" | "TOMAN";
+    costUsd?: string;
+    shippingCostUsd?: string;
+    fxRateToman?: number;
+    costToman?: number;
+    supplierNote?: string;
+  },
+): Promise<AdminOrder> {
+  const res = await authorizedFetch(
+    `/orders/${orderId}/items/${itemId}/cost/`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    },
+  );
+  return parseOrThrow(res, "ثبت بهای تمام‌شده ناموفق بود.");
+}
+
+export async function getUsdWallet(): Promise<{
+  balanceUsd: string;
+  transactions: UsdWalletTransaction[];
+}> {
+  return parseOrThrow(
+    await authorizedFetch("/accounting/wallet/"),
+    "دریافت کیف دلاری ناموفق بود.",
+  );
+}
+
+export async function addWalletTransaction(body: {
+  action: "buy" | "spend" | "adjust";
+  amountUsd?: string;
+  amountToman?: number;
+  deltaUsd?: string;
+  note?: string;
+}): Promise<{ balanceUsd: string; transactions: UsdWalletTransaction[] }> {
+  const res = await authorizedFetch("/accounting/wallet/", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  return parseOrThrow(res, "ثبت تراکنش دلاری ناموفق بود.");
+}
+
+export async function getMonthlyProfitReport(): Promise<{
+  months: MonthlyProfitRow[];
+  walletBalanceUsd: string;
+}> {
+  return parseOrThrow(
+    await authorizedFetch("/accounting/monthly-report/"),
+    "دریافت گزارش ماهانه ناموفق بود.",
+  );
 }
 
 export async function downloadDeviceLabelPdf(

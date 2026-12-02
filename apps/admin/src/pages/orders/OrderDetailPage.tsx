@@ -15,6 +15,7 @@ import {
 } from "@/pages/orders/useOrderDocuments";
 import {
   addOrderDiscountLine,
+  addUsdPayment,
   getOrder,
   fetchReceiptFile,
   type ReceiptFile,
@@ -23,6 +24,7 @@ import {
   reviewReceipt,
   saveOrderSerials,
   searchOrderVariants,
+  setOrderItemCost,
   updateOrderAddress,
   type OrderDocumentKind,
   type OrderVariantSearchRow,
@@ -350,6 +352,164 @@ function PaymentBreakdownCard({ order }: { order: AdminOrder }) {
           {voided.length} سهم آنلاین به واریز مستقیم منتقل شد.
         </p>
       )}
+    </section>
+  );
+}
+
+/** درخواست مدیر — پیش‌فروش دلاری: قیمت توافقی، قسط‌های دریافت‌شده هرکدام با
+ * نرخ همان لحظه، و مانده‌ی بدهی دلاری تا تسویه‌ی کامل. */
+function UsdPaymentCard({ order }: { order: AdminOrder }) {
+  const toast = useToast();
+  const invalidate = useInvalidateOrder(order.id);
+  const [adding, setAdding] = useState(false);
+  const [amountUsd, setAmountUsd] = useState("");
+  const [fxRateToman, setFxRateToman] = useState("");
+  const [note, setNote] = useState("");
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      addUsdPayment(order.id, {
+        amountUsd,
+        fxRateToman: Number(fxRateToman),
+        note: note.trim() || undefined,
+      }),
+    onSuccess: () => {
+      invalidate();
+      toast.showSuccess("قسط دلاری ثبت شد؛ فاکتور به‌روز می‌شود.");
+      setAmountUsd("");
+      setFxRateToman("");
+      setNote("");
+      setAdding(false);
+    },
+    onError: (error: unknown) =>
+      toast.showError(
+        error instanceof Error ? error.message : "ثبت قسط دلاری ناموفق بود.",
+      ),
+  });
+
+  if (!order.priceUsd) return null;
+
+  const canAdd = Number(amountUsd) > 0 && Number(fxRateToman) > 0;
+  const previewToman = (Number(amountUsd) || 0) * (Number(fxRateToman) || 0);
+
+  return (
+    <section className="glass-card flex flex-col gap-4 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="m-0 text-sm font-bold text-white">
+          پرداخت دلاری (پیش‌فروش)
+        </h2>
+        <Chip tone={order.usdSettled ? "success" : "warning"} dot>
+          {order.usdSettled
+            ? "تسویه شده"
+            : `بدهکار ${order.usdOutstanding} دلار`}
+        </Chip>
+      </div>
+      <dl className="m-0 grid grid-cols-3 gap-3">
+        <div className="flex flex-col gap-1">
+          <dt className="text-[11px] text-slate-500">قیمت توافقی</dt>
+          <dd className="m-0 text-sm font-bold text-white" dir="ltr">
+            ${order.priceUsd}
+          </dd>
+        </div>
+        <div className="flex flex-col gap-1">
+          <dt className="text-[11px] text-slate-500">پرداخت‌شده</dt>
+          <dd className="m-0 text-sm font-bold text-white" dir="ltr">
+            ${order.usdPaidTotal}
+          </dd>
+        </div>
+        <div className="flex flex-col gap-1">
+          <dt className="text-[11px] text-slate-500">مانده</dt>
+          <dd
+            className={`m-0 text-sm font-bold ${Number(order.usdOutstanding) > 0 ? "text-warning" : "text-white"}`}
+            dir="ltr"
+          >
+            ${order.usdOutstanding}
+          </dd>
+        </div>
+      </dl>
+      {order.usdPayments.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {order.usdPayments.map((p) => (
+            <li
+              key={p.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-ink-800/40 px-3.5 py-3 text-sm"
+            >
+              <span className="font-semibold text-white" dir="ltr">
+                ${p.amountUsd} × {p.fxRateToman.toLocaleString("fa-IR")}
+              </span>
+              <span className="text-slate-300">
+                {formatPrice(p.amountToman)}
+              </span>
+              <span className="text-[11px] text-slate-500">
+                {formatJalaliDateTime(p.createdAt)}
+              </span>
+              {p.note && (
+                <span className="w-full text-xs text-slate-500">{p.note}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!order.usdSettled &&
+        (adding ? (
+          <div className="flex flex-col gap-2 rounded-xl border border-white/[0.06] bg-ink-800/40 p-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Input
+                type="number"
+                min={0.01}
+                step="0.01"
+                dir="ltr"
+                placeholder="مبلغ (دلار)"
+                value={amountUsd}
+                onChange={(e) => setAmountUsd(e.target.value)}
+              />
+              <Input
+                type="number"
+                min={1}
+                dir="ltr"
+                placeholder="نرخ تبدیل همین لحظه (تومان)"
+                value={fxRateToman}
+                onChange={(e) => setFxRateToman(e.target.value)}
+              />
+              <Input
+                placeholder="یادداشت (اختیاری)"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </div>
+            {previewToman > 0 && (
+              <p className="m-0 text-xs text-slate-400">
+                معادل تومانی همین قسط: {formatPrice(Math.round(previewToman))}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={mutation.isPending}
+                onClick={() => setAdding(false)}
+              >
+                انصراف
+              </Button>
+              <Button
+                size="sm"
+                disabled={!canAdd || mutation.isPending}
+                onClick={() => mutation.mutate()}
+              >
+                {mutation.isPending ? "در حال ذخیره…" : "ثبت قسط"}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="self-start"
+            onClick={() => setAdding(true)}
+          >
+            + ثبت قسط دلاری بعدی
+          </Button>
+        ))}
     </section>
   );
 }
@@ -878,6 +1038,187 @@ function ItemReplacePanel({
   );
 }
 
+/** درخواست مدیر — بهای تمام‌شده‌ی این قلم (دلاری از دبی یا تومانی از همکار
+ * داخلی) برای سود دقیق؛ سینک با گزارش ماهانه‌ی حسابداری. */
+function ItemCostPanel({
+  order,
+  item,
+  colSpan,
+  onDone,
+}: {
+  order: AdminOrder;
+  item: OrderItem;
+  colSpan: number;
+  onDone: () => void;
+}) {
+  const toast = useToast();
+  const invalidate = useInvalidateOrder(order.id);
+  const existing = item.cost;
+  const [currency, setCurrency] = useState<"USD" | "TOMAN">(
+    existing?.currency ?? "USD",
+  );
+  const [costUsd, setCostUsd] = useState(existing?.costUsd ?? "");
+  const [shippingCostUsd, setShippingCostUsd] = useState(
+    existing?.shippingCostUsd ?? "",
+  );
+  const [fxRateToman, setFxRateToman] = useState(
+    existing?.fxRateToman != null ? String(existing.fxRateToman) : "",
+  );
+  const [costToman, setCostToman] = useState(
+    existing?.costToman != null ? String(existing.costToman) : "",
+  );
+  const [supplierNote, setSupplierNote] = useState(
+    existing?.supplierNote ?? "",
+  );
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      setOrderItemCost(order.id, item.id, {
+        currency,
+        costUsd: currency === "USD" ? costUsd : undefined,
+        shippingCostUsd:
+          currency === "USD" ? shippingCostUsd || "0" : undefined,
+        fxRateToman: currency === "USD" ? Number(fxRateToman) : undefined,
+        costToman: currency === "TOMAN" ? Number(costToman) : undefined,
+        supplierNote: supplierNote || undefined,
+      }),
+    onSuccess: () => {
+      invalidate();
+      toast.showSuccess("بهای تمام‌شده ثبت شد.");
+      onDone();
+    },
+    onError: (error: unknown) =>
+      toast.showError(
+        error instanceof Error
+          ? error.message
+          : "ثبت بهای تمام‌شده ناموفق بود.",
+      ),
+  });
+
+  const canSave =
+    currency === "USD"
+      ? Number(costUsd) > 0 && Number(fxRateToman) > 0
+      : Number(costToman) > 0;
+
+  const previewTotalToman =
+    currency === "USD"
+      ? Math.round(
+          ((Number(costUsd) || 0) + (Number(shippingCostUsd) || 0)) *
+            (Number(fxRateToman) || 0),
+        )
+      : Number(costToman) || 0;
+  const previewProfit = item.finalPrice - previewTotalToman;
+
+  return (
+    <tr>
+      <td colSpan={colSpan} className="bg-ink-800/40 px-6 py-4">
+        <div className="flex flex-col gap-3">
+          <p className="m-0 text-xs text-slate-400">
+            بهای تمام‌شده‌ی «{item.productName}» — برای سود دقیق این قلم در
+            گزارش ماهانه‌ی حسابداری.
+          </p>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={currency === "USD" ? "primary" : "secondary"}
+              onClick={() => setCurrency("USD")}
+            >
+              دلاری (دبی)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={currency === "TOMAN" ? "primary" : "secondary"}
+              onClick={() => setCurrency("TOMAN")}
+            >
+              تومانی (همکار داخلی)
+            </Button>
+          </div>
+          {currency === "USD" ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                dir="ltr"
+                placeholder="هزینه‌ی خرید (دلار)"
+                value={costUsd}
+                onChange={(e) => setCostUsd(e.target.value)}
+              />
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                dir="ltr"
+                placeholder="هزینه‌ی ارسال (دلار) — اختیاری"
+                value={shippingCostUsd}
+                onChange={(e) => setShippingCostUsd(e.target.value)}
+              />
+              <Input
+                type="number"
+                min={1}
+                dir="ltr"
+                placeholder="نرخ تبدیل لحظه‌ی خرید (تومان)"
+                value={fxRateToman}
+                onChange={(e) => setFxRateToman(e.target.value)}
+              />
+            </div>
+          ) : (
+            <Input
+              type="number"
+              min={1}
+              dir="ltr"
+              placeholder="هزینه‌ی خرید (تومان)"
+              value={costToman}
+              onChange={(e) => setCostToman(e.target.value)}
+            />
+          )}
+          <Input
+            placeholder="تأمین‌کننده — مثلاً «دبی» یا نام همکار (اختیاری)"
+            value={supplierNote}
+            onChange={(e) => setSupplierNote(e.target.value)}
+          />
+          {previewTotalToman > 0 && (
+            <div className="flex justify-between border-t border-white/[0.06] pt-2 text-xs">
+              <span className="text-slate-400">
+                بهای تمام‌شده / سود پیش‌بینی‌شده
+              </span>
+              <span className="font-bold text-white">
+                {formatPrice(previewTotalToman)} /{" "}
+                <span
+                  className={
+                    previewProfit >= 0 ? "text-success" : "text-danger"
+                  }
+                >
+                  {formatPrice(previewProfit)}
+                </span>
+              </span>
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={mutation.isPending}
+              onClick={onDone}
+            >
+              انصراف
+            </Button>
+            <Button
+              size="sm"
+              disabled={!canSave || mutation.isPending}
+              onClick={() => mutation.mutate()}
+            >
+              {mutation.isPending ? "در حال ذخیره…" : "ذخیره‌ی بهای تمام‌شده"}
+            </Button>
+          </div>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 /** درخواست مدیر — تخفیف روی سفارشی که قبلاً ثبت شده (مثلاً هم‌زمان با
  * جایگزینی قلم، بدون نیاز به لغو و ثبت دستی از نو). */
 function DiscountLinesSection({ order }: { order: AdminOrder }) {
@@ -1045,6 +1386,7 @@ export default function OrderDetailPage() {
     order ?? { id: id!, orderNumber: "", paidAt: null },
   );
   const [replacingItemId, setReplacingItemId] = useState<number | null>(null);
+  const [costItemId, setCostItemId] = useState<number | null>(null);
 
   if (isError)
     return (
@@ -1101,6 +1443,8 @@ export default function OrderDetailPage() {
 
       <PaymentBreakdownCard order={order} />
 
+      <UsdPaymentCard order={order} />
+
       <SerialsCard key={`${order.id}-${order.updatedAt}`} order={order} />
 
       <section className="glass-card overflow-hidden p-0">
@@ -1135,6 +1479,7 @@ export default function OrderDetailPage() {
                     : null,
                 ].filter(Boolean);
                 const replacing = replacingItemId === item.id;
+                const costEditing = costItemId === item.id;
                 return (
                   <Fragment key={item.id}>
                     <tr>
@@ -1163,19 +1508,37 @@ export default function OrderDetailPage() {
                       </td>
                       <td className="px-4 py-3 font-bold text-white">
                         {formatPrice(item.finalPrice)}
+                        {item.cost && (
+                          <p
+                            className={`m-0 mt-0.5 text-[11px] font-normal ${item.cost.profitToman >= 0 ? "text-success" : "text-danger"}`}
+                          >
+                            سود: {formatPrice(item.cost.profitToman)}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-3">
-                        {ORDER_EDITABLE_STATUSES.has(order.status) && (
+                        <div className="flex flex-wrap gap-1">
+                          {ORDER_EDITABLE_STATUSES.has(order.status) && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() =>
+                                setReplacingItemId(replacing ? null : item.id)
+                              }
+                            >
+                              {replacing ? "بستن" : "تغییر محصول"}
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="secondary"
                             onClick={() =>
-                              setReplacingItemId(replacing ? null : item.id)
+                              setCostItemId(costEditing ? null : item.id)
                             }
                           >
-                            {replacing ? "بستن" : "تغییر محصول"}
+                            {costEditing ? "بستن" : "بهای تمام‌شده"}
                           </Button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                     {replacing && (
@@ -1184,6 +1547,14 @@ export default function OrderDetailPage() {
                         item={item}
                         colSpan={7}
                         onDone={() => setReplacingItemId(null)}
+                      />
+                    )}
+                    {costEditing && (
+                      <ItemCostPanel
+                        order={order}
+                        item={item}
+                        colSpan={7}
+                        onDone={() => setCostItemId(null)}
                       />
                     )}
                   </Fragment>

@@ -1,4 +1,5 @@
 import { ORDER_STATUS_DB_TO_KEY, orderStatusLabel } from "@arbyte/contracts";
+import type { OrderItemCost } from "@/types/accounting";
 
 /** F-01 §۳ — نه وضعیت آربایت، عیناً apps/orders/models.py (UPPER_SNAKE). */
 export type OrderStatus = keyof typeof ORDER_STATUS_DB_TO_KEY;
@@ -50,6 +51,7 @@ export interface OrderItem {
   batteryHealthPercent: number | null;
   batteryCycleCount: number | null;
   storageHealthPercent: number | null;
+  cost: OrderItemCost | null;
 }
 
 export type ReceiptStatus = "PENDING" | "APPROVED" | "REJECTED";
@@ -123,6 +125,17 @@ export interface OrderDiscountLine {
   amount: number;
 }
 
+/** درخواست مدیر — پیش‌فروش دلاری؛ amount_usd/amount_toman به‌صورت رشته
+ * می‌آیند (DRF DecimalField)، برای جلوگیری از خطای اعشار جمع نمی‌شوند. */
+export interface UsdPayment {
+  id: number;
+  amountUsd: string;
+  fxRateToman: number;
+  amountToman: number;
+  note: string;
+  createdAt: string;
+}
+
 export interface AdminOrder {
   id: string;
   orderNumber: string;
@@ -147,6 +160,11 @@ export interface AdminOrder {
   subtotal: number;
   discountTotal: number;
   discountLines: OrderDiscountLine[];
+  priceUsd: string | null;
+  usdPayments: UsdPayment[];
+  usdPaidTotal: string | null;
+  usdOutstanding: string | null;
+  usdSettled: boolean | null;
   shippingCost: number;
   finalTotal: number;
   cancelReason: string | null;

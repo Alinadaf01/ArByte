@@ -52,6 +52,8 @@ INSTALLED_APPS = [
     "apps.emalls",
     "apps.devicelabels",
     "apps.basalam",
+    "apps.proforma",
+    "apps.accounting",
 ]
 
 MIDDLEWARE = [

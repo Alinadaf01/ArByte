@@ -5,6 +5,7 @@ from apps.torob import admin_views as torob_admin
 
 from . import (
     account_admin,
+    accounting,
     activity_log_views,
     auth,
     balepay_admin,
@@ -25,6 +26,7 @@ from . import (
     payments,
     pricing,
     products,
+    proforma,
     redirects,
     reports,
     returns,
@@ -103,6 +105,8 @@ urlpatterns = [
     # Orders
     path("admin/orders/", orders.AdminOrderListView.as_view(), name="admin-order-list"),
     path("admin/orders/manual/", orders.AdminManualOrderCreateView.as_view(), name="admin-order-manual-create"),
+    path("admin/orders/usd-presale/", orders.AdminUsdPresaleOrderCreateView.as_view(), name="admin-order-usd-presale-create"),
+    path("admin/orders/<int:pk>/usd-payments/", orders.AdminOrderUsdPaymentCreateView.as_view(), name="admin-order-usd-payment-create"),
     path("admin/orders/variants/", orders.AdminOrderVariantSearchView.as_view(), name="admin-order-variant-search"),
     path("admin/orders/<int:pk>/", orders.AdminOrderDetailView.as_view(), name="admin-order-detail"),
     path("admin/orders/<int:pk>/mark-paid/", orders.AdminOrderMarkPaidView.as_view(), name="admin-order-mark-paid"),
@@ -114,8 +118,17 @@ urlpatterns = [
     path("admin/orders/<int:pk>/serials/", orders.AdminOrderSerialsView.as_view(), name="admin-order-serials"),
     path("admin/orders/<int:pk>/address/", orders.AdminOrderUpdateAddressView.as_view(), name="admin-order-update-address"),
     path("admin/orders/<int:pk>/items/<int:item_id>/replace/", orders.AdminOrderReplaceItemView.as_view(), name="admin-order-replace-item"),
+    path("admin/orders/<int:pk>/items/<int:item_id>/cost/", orders.AdminOrderItemCostView.as_view(), name="admin-order-item-cost"),
     path("admin/orders/<int:pk>/discount-lines/", orders.AdminOrderDiscountLineCreateView.as_view(), name="admin-order-discount-line-create"),
     path("admin/orders/<int:pk>/discount-lines/<int:line_id>/", orders.AdminOrderDiscountLineDeleteView.as_view(), name="admin-order-discount-line-delete"),
+    # پیش‌فاکتور (F-01 §۳ — مشتری شرکتی)
+    path("admin/proforma/", proforma.AdminProformaListCreateView.as_view(), name="admin-proforma-list"),
+    path("admin/proforma/<int:pk>/", proforma.AdminProformaDetailView.as_view(), name="admin-proforma-detail"),
+    path("admin/proforma/<int:pk>/pdf/", proforma.AdminProformaPdfView.as_view(), name="admin-proforma-pdf"),
+    path("admin/proforma/<int:pk>/convert/", proforma.AdminProformaConvertView.as_view(), name="admin-proforma-convert"),
+    # حسابداری (F-01 §۳ — کیف دلاری + گزارش ماهانه‌ی سود)
+    path("admin/accounting/wallet/", accounting.AdminUsdWalletView.as_view(), name="admin-accounting-wallet"),
+    path("admin/accounting/monthly-report/", accounting.AdminMonthlyProfitReportView.as_view(), name="admin-accounting-monthly-report"),
     path("admin/orders/<int:pk>/cancel/", orders.AdminOrderCancelView.as_view(), name="admin-order-cancel"),
     path("admin/orders/<int:pk>/invoice.pdf", orders.AdminOrderInvoicePdfView.as_view(), name="admin-order-invoice-pdf"),
     path("admin/orders/<int:pk>/packing-slip.pdf", orders.AdminOrderPackingSlipPdfView.as_view(), name="admin-order-packing-slip-pdf"),

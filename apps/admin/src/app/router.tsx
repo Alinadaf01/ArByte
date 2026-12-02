@@ -40,6 +40,8 @@ import CampaignsPage from "@/pages/CampaignsPage";
 import DeviceLabelsPage from "@/pages/DeviceLabelsPage";
 import MarketingPage from "@/pages/MarketingPage";
 import BasalamPage from "@/pages/BasalamPage";
+import ProformaPage from "@/pages/ProformaPage";
+import AccountingPage from "@/pages/AccountingPage";
 
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
@@ -89,6 +91,8 @@ export const router = createBrowserRouter([
           { path: "device-labels", element: <DeviceLabelsPage /> },
           { path: "marketing", element: <MarketingPage /> },
           { path: "basalam", element: <BasalamPage /> },
+          { path: "proforma", element: <ProformaPage /> },
+          { path: "accounting", element: <AccountingPage /> },
           { path: "*", element: <NotFoundPage /> },
         ],
       },

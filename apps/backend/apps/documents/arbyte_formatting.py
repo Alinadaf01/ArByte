@@ -27,6 +27,15 @@ def format_toman_fa(amount: int) -> str:
     return to_persian_digits(grouped) + " تومان"
 
 
+def format_usd_fa(amount) -> str:
+    """درخواست مدیر — پیش‌فروش دلاری (E-04). amount: Decimal/int/str."""
+    from decimal import Decimal
+
+    amount = Decimal(amount)
+    text = f"{amount:,.2f}".rstrip("0").rstrip(".") if amount % 1 else f"{int(amount):,}"
+    return to_persian_digits(text.replace(",", "٬")) + " دلار"
+
+
 def amount_in_words_fa(amount: int) -> str:
     return f"{amount_in_words(amount)} تومان"
 

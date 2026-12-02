@@ -188,6 +188,13 @@ class Order(models.Model):
     # فیلد خالی‌اند و اسناد آن ردیف را پنهان می‌کنند.
     shipping_method_name = models.CharField(max_length=100, blank=True, default="")
     final_total = models.PositiveIntegerField()
+    # درخواست مدیر — پیش‌فروش دلاری: قیمت با مشتری دلاری بسته شده (مثلاً
+    # لپ‌تاپ آکبند که هنوز از دبی نرسیده)، نه قیمت زنده‌ی کاتالوگ. وقتی پر
+    # باشد، subtotal/final_total (تومان) دیگر «قیمت قطعی» نیستند، فقط
+    # مجموع واقعیِ تومانِ دریافت‌شده تا این لحظه‌اند (UsdPayment.amount_toman
+    # جمع می‌شود) — چون ریت دلار موقع رسیدن بار هنوز معلوم نیست. هر سفارش
+    # دلاری دقیقاً یک قلم دارد؛ چند قلم دلاری هم‌زمان پشتیبانی نمی‌شود.
+    price_usd = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
     # تصمیم ج (Prisma) — دلیل لغو، مثلاً "PAYMENT_TIMEOUT" (Celery beat خودکار).
     cancel_reason = models.CharField(max_length=255, blank=True, null=True)
 
@@ -249,6 +256,26 @@ class Order(models.Model):
     def __str__(self):
         return self.order_number
 
+    @property
+    def usd_paid_total(self):
+        from decimal import Decimal
+
+        from django.db.models import Sum
+
+        return self.usd_payments.aggregate(total=Sum("amount_usd"))["total"] or Decimal("0")
+
+    @property
+    def usd_outstanding(self):
+        from decimal import Decimal
+
+        if self.price_usd is None:
+            return Decimal("0")
+        return self.price_usd - self.usd_paid_total
+
+    @property
+    def usd_settled(self) -> bool:
+        return self.price_usd is not None and self.usd_outstanding <= 0
+
 
 class OrderDiscountLine(models.Model):
     """درخواست مدیر — سفارش دستی باید بتواند چند تخفیف جدا و برچسب‌دار داشته
@@ -268,6 +295,30 @@ class OrderDiscountLine(models.Model):
 
     def __str__(self):
         return f"{self.label}: {self.amount}"
+
+
+class UsdPayment(models.Model):
+    """درخواست مدیر — پیش‌فروش دلاری: هر قسط دلاری با نرخ تبدیل همان لحظه
+    (snapshot، نه نرخ زنده‌ی بعدی) ثبت می‌شود — چون همین نرخ واقعاً استفاده
+    شده برای تبدیل تومان دریافتی. مجموع amount_toman همین ردیف‌ها، تومان
+    واقعاً دریافت‌شده‌ی سفارش را می‌سازد (Order.subtotal/final_total)."""
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="usd_payments")
+    amount_usd = models.DecimalField(max_digits=10, decimal_places=2)
+    fx_rate_toman = models.PositiveIntegerField(help_text="نرخ تومان به ازای هر دلار، لحظه‌ی دریافت همین قسط")
+    amount_toman = models.PositiveIntegerField()
+    note = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, blank=True, null=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        indexes = [models.Index(fields=["order"])]
+
+    def __str__(self):
+        return f"{self.order.order_number}: ${self.amount_usd}"
 
 
 class OrderItem(models.Model):

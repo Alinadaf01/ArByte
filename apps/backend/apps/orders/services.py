@@ -1,12 +1,14 @@
 import secrets
+from decimal import Decimal
 
 from django.conf import settings as django_settings
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 from apps.catalog.pricing import live_price
 
-from .models import Cart, CartItem, Order, OrderItem, Payment, PaymentReceipt
+from .models import Cart, CartItem, Order, OrderItem, Payment, PaymentReceipt, UsdPayment
 
 
 @transaction.atomic
@@ -450,6 +452,137 @@ def admin_create_order(
             )
         order.refresh_from_db()
 
+    return order
+
+
+# ---------- پیش‌فروش دلاری ----------
+
+
+@transaction.atomic
+def admin_create_usd_presale_order(
+    *,
+    staff_user,
+    customer_user,
+    recipient_name: str,
+    recipient_phone: str,
+    province: str,
+    city: str,
+    address_line: str,
+    postal_code: str | None,
+    variant_id: int,
+    price_usd: Decimal,
+    initial_payment_usd: Decimal,
+    initial_fx_rate_toman: int,
+) -> Order:
+    """درخواست مدیر — قیمت لپ‌تاپ آکبند با مشتری دلاری بسته شده (معمولاً
+    پیش‌فروش، هنوز از دبی نرسیده)؛ ریت نهایی موقع رسیدن بار معلوم نیست، پس
+    مبلغ تومانیِ قطعی هم معلوم نیست — فقط همین قسط اول با همین نرخ لحظه
+    ثبت می‌شود. دقیقاً یک قلم (تعداد ۱)، چون ریاضیِ قسط/نرخ فقط برای «کل
+    سفارش» ساده و بدون ابهام می‌ماند."""
+    from apps.catalog.models import ProductVariant
+
+    from . import order_status
+
+    if price_usd <= 0:
+        raise CheckoutError("VALIDATION_ERROR", "قیمت دلاری باید مثبت باشد.", field="priceUsd")
+    if initial_payment_usd <= 0 or initial_fx_rate_toman <= 0:
+        raise CheckoutError("VALIDATION_ERROR", "مبلغ و نرخ پرداخت اولیه الزامی‌اند.", field="initialPaymentUsd")
+    if initial_payment_usd > price_usd:
+        raise CheckoutError(
+            "VALIDATION_ERROR", "پرداخت اولیه نمی‌تواند از قیمت کل دلاری بیشتر باشد.", field="initialPaymentUsd"
+        )
+    if not recipient_name or not province or not city or not address_line:
+        raise CheckoutError("VALIDATION_ERROR", "گیرنده، استان، شهر و نشانی الزامی‌اند.")
+
+    try:
+        variant = ProductVariant.objects.select_related("product").get(
+            pk=variant_id, deleted_at__isnull=True, product__deleted_at__isnull=True
+        )
+    except ProductVariant.DoesNotExist:
+        raise CheckoutError("VALIDATION_ERROR", "محصول یافت نشد.", field="variantId")
+
+    initial_amount_toman = round(initial_payment_usd * initial_fx_rate_toman)
+
+    order = Order.objects.create(
+        user=customer_user,
+        shipping_recipient_name=recipient_name,
+        shipping_mobile=recipient_phone,
+        shipping_province=province,
+        shipping_city=city,
+        shipping_address_line=address_line,
+        shipping_postal_code=postal_code,
+        subtotal=initial_amount_toman,
+        shipping_cost=0,
+        shipping_method_name="پیش‌فروش دلاری",
+        final_total=initial_amount_toman,
+        price_usd=price_usd,
+    )
+    OrderItem.objects.create(
+        order=order,
+        variant=variant,
+        product_name_snapshot=variant.product.name,
+        variant_name_snapshot=variant.name or None,
+        sku_snapshot=variant.sku,
+        unit_price=initial_amount_toman,
+        quantity=1,
+        final_price=initial_amount_toman,
+    )
+    UsdPayment.objects.create(
+        order=order,
+        amount_usd=initial_payment_usd,
+        fx_rate_toman=initial_fx_rate_toman,
+        amount_toman=initial_amount_toman,
+        created_by=staff_user,
+    )
+    order_status.transition_to(order, "AWAITING_PAYMENT", user=staff_user, note="پیش‌فروش دلاری")
+    order_status.transition_to(order, "PAYMENT_REVIEW", user=staff_user)
+    order_status.transition_to(order, "PAID", user=staff_user, note="پیش‌فروش دلاری — پرداخت نقدی دریافت شد")
+    order_status.sync_payment_status(
+        order, "CONFIRMED" if initial_payment_usd >= price_usd else "PARTIALLY_PAID"
+    )
+    order.refresh_from_db()
+    return order
+
+
+@transaction.atomic
+def admin_add_usd_payment(
+    *, order: Order, staff_user, amount_usd: Decimal, fx_rate_toman: int, note: str = ""
+) -> Order:
+    """درخواست مدیر — قسط دلاری بعدی (مثلاً وقتی لپ‌تاپ رسید و نصفه‌ی دوم
+    قیمت با نرخ همان روز تسویه می‌شود). فاکتور خودش با تغییر Order.updated_at
+    دوباره از DB تازه رندر می‌شود."""
+    from . import order_status
+
+    if order.price_usd is None:
+        raise CheckoutError("VALIDATION_ERROR", "این سفارش دلاری نیست.")
+    if amount_usd <= 0 or fx_rate_toman <= 0:
+        raise CheckoutError("VALIDATION_ERROR", "مبلغ و نرخ باید مثبت باشند.", field="amountUsd")
+
+    paid_so_far = order.usd_payments.aggregate(total=Sum("amount_usd"))["total"] or Decimal("0")
+    new_total_paid = paid_so_far + amount_usd
+    if new_total_paid > order.price_usd:
+        raise CheckoutError(
+            "VALIDATION_ERROR", "مجموع پرداخت‌ها نمی‌تواند از قیمت کل دلاری بیشتر شود.", field="amountUsd"
+        )
+
+    amount_toman = round(amount_usd * fx_rate_toman)
+    UsdPayment.objects.create(
+        order=order, amount_usd=amount_usd, fx_rate_toman=fx_rate_toman, amount_toman=amount_toman,
+        note=note.strip(), created_by=staff_user,
+    )
+
+    total_toman = order.usd_payments.aggregate(total=Sum("amount_toman"))["total"] or 0
+    order.subtotal = total_toman
+    order.final_total = total_toman
+    order.save(update_fields=["subtotal", "final_total", "updated_at"])
+
+    item = order.items.first()
+    if item:
+        item.unit_price = total_toman
+        item.final_price = total_toman
+        item.save(update_fields=["unit_price", "final_price"])
+
+    order_status.sync_payment_status(order, "CONFIRMED" if new_total_paid >= order.price_usd else "PARTIALLY_PAID")
     return order
 
 

@@ -1,0 +1,70 @@
+{% extends "arbyte/base.html" %}
+{% block content %}
+<div style="display:grid; grid-template-columns:1fr 1fr; gap:6mm; margin-bottom:6mm;">
+  <div class="card">
+    <div class="section-title" style="margin-top:0;">فروشنده</div>
+    <div>{{ seller_name }}</div>
+    {% if seller_national_id %}<div class="muted">شناسه ملی: <span class="ltr">{{ seller_national_id }}</span></div>{% endif %}
+    {% if seller_economic_code %}<div class="muted">کد اقتصادی: <span class="ltr">{{ seller_economic_code }}</span></div>{% endif %}
+    {% if seller_address %}<div class="muted">{{ seller_address }}{% if seller_postal_code %} — کد پستی <span class="ltr">{{ seller_postal_code }}</span>{% endif %}</div>{% endif %}
+    {% if seller_phone %}<div class="muted ltr" style="text-align:end;">{{ seller_phone }}</div>{% endif %}
+  </div>
+  <div class="card">
+    <div class="section-title" style="margin-top:0;">خریدار (شرکتی)</div>
+    <div>{{ buyer_company_name }}</div>
+    {% if buyer_national_id %}<div class="muted">شناسه ملی: <span class="ltr">{{ buyer_national_id }}</span></div>{% endif %}
+    {% if buyer_economic_code %}<div class="muted">کد اقتصادی: <span class="ltr">{{ buyer_economic_code }}</span></div>{% endif %}
+    {% if buyer_registration_number %}<div class="muted">شماره ثبت: <span class="ltr">{{ buyer_registration_number }}</span></div>{% endif %}
+    {% if contact_name %}<div class="muted">تماس: {{ contact_name }}{% if contact_phone %} — <span class="ltr">{{ contact_phone }}</span>{% endif %}</div>{% endif %}
+    {% if contact_address %}<div class="muted">{{ contact_address }}</div>{% endif %}
+  </div>
+</div>
+
+<div class="section-title">اقلام پیشنهادی</div>
+<table>
+  <thead>
+    <tr>
+      <th>#</th>
+      <th>شرح کالا</th>
+      <th class="ltr">SKU</th>
+      <th class="num">تعداد</th>
+      <th class="num">قیمت واحد</th>
+      <th class="num">جمع</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for item in items %}
+    <tr>
+      <td class="num">{{ forloop.counter }}</td>
+      <td>{{ item.name }}</td>
+      <td class="ltr">{{ item.sku }}</td>
+      <td class="num">{{ item.quantity }}</td>
+      <td class="num">{{ item.unit_price }}</td>
+      <td class="num">{{ item.subtotal }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<div style="display:flex; justify-content:flex-end; margin-top:5mm;">
+  <table style="width:70mm;">
+    <tfoot>
+      <tr><td>مبلغ کل پیشنهادی</td><td class="num">{{ total }}</td></tr>
+    </tfoot>
+  </table>
+</div>
+<div class="footnote" style="text-align:end; margin-top:2mm;">{{ total_in_words }}</div>
+
+{% if valid_until or note %}
+<div class="section-title">توضیحات</div>
+<div class="card" style="font-size:9pt;">
+  {% if valid_until %}<div>اعتبار این پیش‌فاکتور تا تاریخ <strong>{{ valid_until }}</strong>.</div>{% endif %}
+  {% if note %}<div class="muted" style="margin-top:2mm;">{{ note|linebreaksbr }}</div>{% endif %}
+</div>
+{% endif %}
+
+<div class="footnote" style="margin-top:6mm;">
+  این سند پیش‌فاکتور است و به‌منزله‌ی ثبت سفارش یا تضمین موجودی/قیمت نیست؛
+  قیمت و موجودی نهایی هنگام ثبت سفارش قطعی می‌شود.
+</div>
+{% endblock %}

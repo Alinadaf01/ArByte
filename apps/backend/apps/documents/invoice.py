@@ -4,7 +4,13 @@ from django.utils import timezone
 from apps.orders.models import Order
 
 from .arbyte_context import arbyte_base_context
-from .arbyte_formatting import amount_in_words_fa, format_jalali_date_fa, format_toman_fa
+from .arbyte_formatting import (
+    amount_in_words_fa,
+    format_jalali_date_fa,
+    format_toman_fa,
+    format_usd_fa,
+    to_persian_digits,
+)
 from .pdf import arbyte_footer_template, render_pdf
 
 
@@ -91,6 +97,27 @@ def build_invoice_context(order: Order) -> dict:
             "shipping_method_name": order.shipping_method_name,
         }
     )
+    if order.price_usd is not None:
+        # درخواست مدیر — پیش‌فروش دلاری: قیمت توافقی و قسط‌های دریافت‌شده
+        # هرکدام با نرخ لحظه‌ی خودشان، چون ریت دلار موقع رسیدن بار معلوم نیست.
+        ctx.update(
+            {
+                "price_usd_fa": format_usd_fa(order.price_usd),
+                "usd_payments": [
+                    {
+                        "date": format_jalali_date_fa(p.created_at),
+                        "amount_usd_fa": format_usd_fa(p.amount_usd),
+                        "fx_rate_fa": to_persian_digits(f"{p.fx_rate_toman:,}".replace(",", "٬")),
+                        "amount_toman_fa": format_toman_fa(p.amount_toman),
+                        "note": p.note,
+                    }
+                    for p in order.usd_payments.all()
+                ],
+                "usd_paid_total_fa": format_usd_fa(order.usd_paid_total),
+                "usd_outstanding_fa": format_usd_fa(order.usd_outstanding),
+                "usd_settled": order.usd_settled,
+            }
+        )
     return ctx
 
 
