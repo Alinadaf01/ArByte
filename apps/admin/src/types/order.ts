@@ -1,5 +1,5 @@
 import { ORDER_STATUS_DB_TO_KEY, orderStatusLabel } from "@arbyte/contracts";
-import type { OrderItemCost } from "@/types/accounting";
+import type { OrderItemCost, UsdItemSettlement } from "@/types/accounting";
 
 /** F-01 §۳ — نه وضعیت آربایت، عیناً apps/orders/models.py (UPPER_SNAKE). */
 export type OrderStatus = keyof typeof ORDER_STATUS_DB_TO_KEY;
@@ -52,6 +52,7 @@ export interface OrderItem {
   batteryCycleCount: number | null;
   storageHealthPercent: number | null;
   cost: OrderItemCost | null;
+  usdSettlement: UsdItemSettlement | null;
 }
 
 export type ReceiptStatus = "PENDING" | "APPROVED" | "REJECTED";

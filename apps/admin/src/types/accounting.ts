@@ -11,16 +11,35 @@ export interface OrderItemCost {
   supplierNote: string;
 }
 
+export interface UsdItemSettlement {
+  purchasePriceUsd: string;
+  salePriceUsd: string;
+  exchangerTotalUsd: string;
+  exchangerRateToman: number;
+  profitUsd: string;
+  leftoverUsd: string;
+  note: string;
+}
+
 export type WalletTransactionType = "BUY" | "SPEND" | "ADJUST";
+export type WalletBucket = "PRINCIPAL" | "PROFIT" | "CHANGE";
 
 export interface UsdWalletTransaction {
   id: string;
   type: WalletTransactionType;
   typeDisplay: string;
+  bucket: WalletBucket;
+  bucketDisplay: string;
   deltaUsd: string;
   amountToman: number | null;
   note: string;
   createdAt: string;
+}
+
+export interface UsdWalletBalances {
+  principal: string;
+  profit: string;
+  change: string;
 }
 
 export interface MonthlyProfitRow {
@@ -30,6 +49,18 @@ export interface MonthlyProfitRow {
   revenueToman: number;
   costToman: number;
   profitToman: number;
+  marginPercent: number;
+  orderCount: number;
+}
+
+export interface MonthlyUsdProfitRow {
+  year: number;
+  month: number;
+  monthLabel: string;
+  saleUsd: string;
+  costUsd: string;
+  profitUsd: string;
+  leftoverUsd: string;
   marginPercent: number;
   orderCount: number;
 }

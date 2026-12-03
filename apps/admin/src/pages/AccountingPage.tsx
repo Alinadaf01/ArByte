@@ -18,9 +18,16 @@ import {
 import { CHART_COLORS, baseChartOptions } from "@/lib/chartTheme";
 import { formatPrice, formatJalaliDateTime } from "@/lib/formatters";
 import { useToast } from "@/lib/ToastContext";
-import type { WalletTransactionType } from "@/types/accounting";
+import type { WalletBucket, WalletTransactionType } from "@/types/accounting";
 
-function MonthlyProfitSection() {
+function formatUsd(value: string | number): string {
+  const n = Number(value);
+  return `${n >= 0 ? "" : "-"}$${Math.abs(n).toLocaleString("en-US")}`;
+}
+
+/** درخواست مدیر (اصلاح حسابداری) — سود تومانی فقط برای کالای همکار/داخلی؛
+ * کالای دلاری (دبی) اصلاً اینجا ظاهر نمی‌شود، چون cost آن خالی می‌ماند. */
+function MonthlyTomanProfitSection() {
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["accounting-monthly-report"],
     queryFn: getMonthlyProfitReport,
@@ -38,8 +45,8 @@ function MonthlyProfitSection() {
 
   return (
     <ReportSection
-      title="سود ماهانه"
-      description="سینک با سفارش‌های پرداخت‌شده و بهای تمام‌شده‌ی ثبت‌شده‌ی هر قلم."
+      title="سود تومانی ماهانه (کالای همکار داخلی)"
+      description="فقط کالاهایی که خرید و فروششان تومانی است — سود دلاری کالای دبی اینجا وارد نمی‌شود، در بخش جدا پایین‌تر است."
     >
       {isPending ? (
         <ReportLoading />
@@ -47,8 +54,8 @@ function MonthlyProfitSection() {
         <ReportError onRetry={() => refetch()} />
       ) : data!.months.length === 0 ? (
         <p className="m-0 text-sm text-slate-500">
-          هنوز برای هیچ قلمی بهای تمام‌شده ثبت نشده — از صفحه‌ی هر سفارش، بخش
-          «بهای تمام‌شده» را پر کنید تا این گزارش ساخته شود.
+          هنوز برای هیچ قلم تومانی بهای تمام‌شده ثبت نشده — از صفحه‌ی هر سفارش،
+          بخش «بهای تمام‌شده» را پر کنید تا این گزارش ساخته شود.
         </p>
       ) : (
         <>
@@ -56,7 +63,7 @@ function MonthlyProfitSection() {
             stats={[
               { label: "جمع درآمد", value: formatPrice(totalRevenue) },
               {
-                label: "جمع سود",
+                label: "جمع سود تومانی",
                 value: formatPrice(totalProfit),
                 tone: totalProfit >= 0 ? "success" : "danger",
               },
@@ -143,16 +150,157 @@ function MonthlyProfitSection() {
   );
 }
 
+/** درخواست مدیر (اصلاح حسابداری) — سود دلاری، کاملاً جدا از سود تومانی
+ * بالا؛ به دلار نمایش داده می‌شود، بدون تبدیل به تومان، تا نرخ لحظه‌ی
+ * گزارش با نرخ لحظه‌ی فروش قاطی نشود. */
+function MonthlyUsdProfitSection() {
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey: ["accounting-monthly-report"],
+    queryFn: getMonthlyProfitReport,
+  });
+
+  const months = data?.usdMonths ?? [];
+  const totalSale = months.reduce((sum, m) => sum + Number(m.saleUsd), 0);
+  const totalProfit = months.reduce((sum, m) => sum + Number(m.profitUsd), 0);
+  const totalLeftover = months.reduce(
+    (sum, m) => sum + Number(m.leftoverUsd),
+    0,
+  );
+
+  return (
+    <ReportSection
+      title="سود دلاری ماهانه (کالای دبی)"
+      description="کالاهایی که با «تسویه‌ی دلاری» ثبت شده‌اند — سود همیشه به دلار، هرگز وارد سود تومانی بالا نمی‌شود."
+    >
+      {isPending ? (
+        <ReportLoading />
+      ) : isError ? (
+        <ReportError onRetry={() => refetch()} />
+      ) : months.length === 0 ? (
+        <p className="m-0 text-sm text-slate-500">
+          هنوز برای هیچ کالای دلاری «تسویه‌ی دلاری» ثبت نشده — از صفحه‌ی هر
+          سفارش، بخش «بهای تمام‌شده» را روی حالت «دلاری (دبی)» بزنید.
+        </p>
+      ) : (
+        <>
+          <StatGrid
+            stats={[
+              { label: "جمع فروش دلاری", value: formatUsd(totalSale) },
+              {
+                label: "جمع سود دلاری",
+                value: formatUsd(totalProfit),
+                tone: totalProfit >= 0 ? "success" : "danger",
+              },
+              { label: "جمع باقیمانده‌ی خرد", value: formatUsd(totalLeftover) },
+            ]}
+          />
+          <div className="h-64">
+            <Bar
+              data={{
+                labels: [...months].reverse().map((m) => m.monthLabel),
+                datasets: [
+                  {
+                    label: "سود دلاری ($)",
+                    data: [...months].reverse().map((m) => Number(m.profitUsd)),
+                    backgroundColor: CHART_COLORS.brandFill,
+                    borderColor: CHART_COLORS.brand,
+                    borderWidth: 1.5,
+                    borderRadius: 6,
+                  },
+                ],
+              }}
+              options={{
+                ...baseChartOptions,
+                plugins: {
+                  ...baseChartOptions.plugins,
+                  legend: { display: false },
+                },
+                scales: {
+                  x: {
+                    grid: { display: false },
+                    ticks: { color: CHART_COLORS.text },
+                  },
+                  y: {
+                    grid: { color: CHART_COLORS.grid },
+                    ticks: { color: CHART_COLORS.text },
+                  },
+                },
+              }}
+            />
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[40rem] text-start text-sm">
+              <thead>
+                <tr className="border-b border-white/[0.06] text-[11px] text-slate-500">
+                  <th className="px-3 py-2 font-medium">ماه</th>
+                  <th className="px-3 py-2 font-medium">تعداد سفارش</th>
+                  <th className="px-3 py-2 font-medium">فروش</th>
+                  <th className="px-3 py-2 font-medium">خرید</th>
+                  <th className="px-3 py-2 font-medium">سود دلاری</th>
+                  <th className="px-3 py-2 font-medium">باقیمانده‌ی خرد</th>
+                  <th className="px-3 py-2 font-medium">حاشیه سود</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.04]">
+                {months.map((m) => (
+                  <tr key={`${m.year}-${m.month}`}>
+                    <td className="px-3 py-2 font-semibold text-white">
+                      {m.monthLabel}
+                    </td>
+                    <td className="px-3 py-2 text-slate-300">
+                      {m.orderCount.toLocaleString("fa-IR")}
+                    </td>
+                    <td className="px-3 py-2 text-slate-300" dir="ltr">
+                      {formatUsd(m.saleUsd)}
+                    </td>
+                    <td className="px-3 py-2 text-slate-300" dir="ltr">
+                      {formatUsd(m.costUsd)}
+                    </td>
+                    <td
+                      className={`px-3 py-2 font-bold ${Number(m.profitUsd) >= 0 ? "text-success" : "text-danger"}`}
+                      dir="ltr"
+                    >
+                      {formatUsd(m.profitUsd)}
+                    </td>
+                    <td className="px-3 py-2 text-brand-300" dir="ltr">
+                      {formatUsd(m.leftoverUsd)}
+                    </td>
+                    <td className="px-3 py-2 text-slate-300">
+                      {m.marginPercent}٪
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </ReportSection>
+  );
+}
+
 const WALLET_TYPE_LABELS: Record<WalletTransactionType, string> = {
   BUY: "خرید دلار",
   SPEND: "مصرف دلار",
   ADJUST: "اصلاح دستی",
 };
 
+const BUCKET_LABELS: Record<WalletBucket, string> = {
+  PRINCIPAL: "اصل سرمایه",
+  PROFIT: "سود دلاری",
+  CHANGE: "خرد دلاری",
+};
+
+/** درخواست مدیر (اصلاح حسابداری) — سه کیف پول جدا: اصل سرمایه (برای خرید
+ * مجدد جنس از دبی)، سود دلاری (جدا از سود تومانی)، و خرد دلاری (باقیمانده‌ی
+ * گردشده‌ی هر خرید از صراف، چون دلار خرد در ایران خرید‌وفروش نمی‌شود). هر
+ * «تسویه‌ی دلاری» قلم خودش این سه کیف را پر می‌کند؛ این فرم برای ثبت دستی
+ * (مثلاً خرید عمده‌ی دلار قبل از وصل‌شدن به کالای خاص) است. */
 function UsdWalletSection() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [action, setAction] = useState<"buy" | "spend" | "adjust">("buy");
+  const [bucket, setBucket] = useState<WalletBucket>("PRINCIPAL");
   const [amountUsd, setAmountUsd] = useState("");
   const [amountToman, setAmountToman] = useState("");
   const [note, setNote] = useState("");
@@ -166,6 +314,7 @@ function UsdWalletSection() {
     mutationFn: () =>
       addWalletTransaction({
         action,
+        bucket,
         amountUsd: action !== "adjust" ? amountUsd : undefined,
         deltaUsd: action === "adjust" ? amountUsd : undefined,
         amountToman: action === "buy" ? Number(amountToman) : undefined,
@@ -192,8 +341,8 @@ function UsdWalletSection() {
 
   return (
     <ReportSection
-      title="کیف دلاری"
-      description="موجودی دلاری باقی‌مانده از خریدهای گرد (مثلاً فروش ۳۷۰ دلاری، خرید ۴۰۰ دلاری — ۳۰ دلار مازاد اینجا می‌ماند، نه گم می‌شود)."
+      title="کیف‌های دلاری"
+      description="سه کیف پول جدا — اصل سرمایه برای خرید مجدد جنس از دبی، سود دلاری، و خرد دلاری (باقیمانده‌ی گردشده، چون دلار خرد در ایران خرید‌وفروش نمی‌شود)."
     >
       {isPending ? (
         <ReportLoading />
@@ -204,13 +353,39 @@ function UsdWalletSection() {
           <StatGrid
             stats={[
               {
-                label: "موجودی فعلی",
-                value: `$${Number(data!.balanceUsd).toLocaleString("en-US")}`,
-                tone: Number(data!.balanceUsd) >= 0 ? "success" : "danger",
+                label: "اصل سرمایه",
+                value: formatUsd(data!.balancesUsd.principal),
+                tone:
+                  Number(data!.balancesUsd.principal) >= 0
+                    ? "success"
+                    : "danger",
               },
+              {
+                label: "سود دلاری",
+                value: formatUsd(data!.balancesUsd.profit),
+                tone:
+                  Number(data!.balancesUsd.profit) >= 0 ? "success" : "danger",
+              },
+              {
+                label: "خرد دلاری",
+                value: formatUsd(data!.balancesUsd.change),
+                tone:
+                  Number(data!.balancesUsd.change) >= 0 ? "success" : "danger",
+              },
+              { label: "جمع کل", value: formatUsd(data!.totalUsd) },
             ]}
           />
-          <div className="grid grid-cols-1 gap-3 rounded-xl border border-white/[0.06] bg-ink-800/40 p-4 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-white/[0.06] bg-ink-800/40 p-4 sm:grid-cols-5">
+            <Field label="کیف پول">
+              <Select
+                value={bucket}
+                onChange={(e) => setBucket(e.target.value as WalletBucket)}
+              >
+                <option value="PRINCIPAL">اصل سرمایه</option>
+                <option value="PROFIT">سود دلاری</option>
+                <option value="CHANGE">خرد دلاری</option>
+              </Select>
+            </Field>
             <Field label="نوع تراکنش">
               <Select
                 value={action}
@@ -246,7 +421,7 @@ function UsdWalletSection() {
             >
               <Input value={note} onChange={(e) => setNote(e.target.value)} />
             </Field>
-            <div className="flex items-end sm:col-span-4">
+            <div className="flex items-end sm:col-span-5">
               <Button
                 size="sm"
                 disabled={!canSubmit || mutation.isPending}
@@ -265,6 +440,9 @@ function UsdWalletSection() {
                 >
                   <span className="font-semibold text-white">
                     {WALLET_TYPE_LABELS[tx.type]}
+                  </span>
+                  <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] text-slate-300">
+                    {BUCKET_LABELS[tx.bucket]}
                   </span>
                   <span
                     className={`font-bold ${Number(tx.deltaUsd) >= 0 ? "text-success" : "text-danger"}`}
@@ -301,9 +479,10 @@ export default function AccountingPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="حسابداری"
-        description="سود واقعی هر سفارش و روند ماهانه — سینک با مدیریت فروش و سفارش‌ها."
+        description="سود واقعی هر سفارش و روند ماهانه — سینک با مدیریت فروش و سفارش‌ها. سود تومانی (کالای همکار) و سود دلاری (کالای دبی) کاملاً جدا از هم."
       />
-      <MonthlyProfitSection />
+      <MonthlyTomanProfitSection />
+      <MonthlyUsdProfitSection />
       <UsdWalletSection />
     </div>
   );

@@ -26,7 +26,15 @@ from .permissions import require_section
 # discount->discount_total، OrderStatusLog->status_history، gateway->method/
 # provider/gateway، ref_id->provider_ref. tax حذف شد (نه در Prisma، پیکربندی
 # نرخ مالیات هیچ‌وقت نبود).
-ORDER_PREFETCH = ("items__units", "items__cost", "payments__receipts", "status_history", "discount_lines", "usd_payments")
+ORDER_PREFETCH = (
+    "items__units",
+    "items__cost",
+    "items__usd_settlement",
+    "payments__receipts",
+    "status_history",
+    "discount_lines",
+    "usd_payments",
+)
 
 # F-01 §۳ — گذارهایی که ادمین دستی از پنل می‌زند. PENDING→AWAITING_PAYMENT
 # سیستمی است (چک‌اوت)؛ PAYMENT_REVIEW→AWAITING_PAYMENT فقط با رد رسید
@@ -64,6 +72,16 @@ class AdminOrderItemCostSerializer(serializers.Serializer):
     supplier_note = serializers.CharField()
 
 
+class AdminOrderItemUsdSettlementSerializer(serializers.Serializer):
+    purchase_price_usd = serializers.DecimalField(max_digits=10, decimal_places=2)
+    sale_price_usd = serializers.DecimalField(max_digits=10, decimal_places=2)
+    exchanger_total_usd = serializers.DecimalField(max_digits=10, decimal_places=2)
+    exchanger_rate_toman = serializers.IntegerField()
+    profit_usd = serializers.DecimalField(max_digits=10, decimal_places=2)
+    leftover_usd = serializers.DecimalField(max_digits=10, decimal_places=2)
+    note = serializers.CharField()
+
+
 class AdminOrderItemSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     units = AdminOrderUnitSerializer(many=True, read_only=True)
@@ -81,10 +99,15 @@ class AdminOrderItemSerializer(serializers.Serializer):
     battery_cycle_count = serializers.IntegerField(allow_null=True)
     storage_health_percent = serializers.IntegerField(allow_null=True)
     cost = serializers.SerializerMethodField()
+    usd_settlement = serializers.SerializerMethodField()
 
     def get_cost(self, obj) -> dict | None:
         cost = getattr(obj, "cost", None)
         return AdminOrderItemCostSerializer(cost).data if cost else None
+
+    def get_usd_settlement(self, obj) -> dict | None:
+        settlement = getattr(obj, "usd_settlement", None)
+        return AdminOrderItemUsdSettlementSerializer(settlement).data if settlement else None
 
 
 class AdminOrderReceiptSerializer(serializers.Serializer):
@@ -747,6 +770,50 @@ class AdminOrderItemCostView(APIView):
             return Response({"detail": exc.message}, status=status.HTTP_400_BAD_REQUEST)
 
         log_admin_action(user=request.user, action="set_order_item_cost", model_name="OrderItem", object_id=item.pk)
+        order = Order.objects.select_related("user", "shipment").prefetch_related(*ORDER_PREFETCH).get(pk=order.pk)
+        return Response(AdminOrderSerializer(order).data)
+
+
+class AdminOrderItemUsdSettlementView(APIView):
+    """درخواست مدیر (اصلاح حسابداری) — تسویه‌ی دلاری این قلم (کالای دلاری
+    دبی): جایگزین AdminOrderItemCostView برای این دسته کالا، چون سود آن‌ها
+    هرگز نباید تومانی گزارش شود (apps.accounting.services.settle_usd_item)."""
+
+    permission_classes = [require_section("orders", action="edit")]
+
+    def post(self, request, pk, item_id):
+        from decimal import Decimal, InvalidOperation
+
+        from apps.accounting import services as accounting_services
+        from apps.accounting.services import AccountingError
+
+        order = get_object_or_404(Order, pk=pk)
+        item = get_object_or_404(OrderItem, pk=item_id, order=order)
+        data = request.data
+
+        def _decimal(key):
+            value = data.get(key)
+            try:
+                return Decimal(str(value))
+            except (InvalidOperation, TypeError):
+                raise AccountingError(f"{key} نامعتبر است.") from None
+
+        try:
+            accounting_services.settle_usd_item(
+                staff_user=request.user,
+                order_item=item,
+                purchase_price_usd=_decimal("purchase_price_usd"),
+                sale_price_usd=_decimal("sale_price_usd"),
+                exchanger_total_usd=_decimal("exchanger_total_usd"),
+                exchanger_rate_toman=int(data.get("exchanger_rate_toman", 0) or 0),
+                note=str(data.get("note", "") or ""),
+            )
+        except AccountingError as exc:
+            return Response({"detail": exc.message}, status=status.HTTP_400_BAD_REQUEST)
+        except (TypeError, ValueError):
+            return Response({"detail": "مقدار نامعتبر است."}, status=status.HTTP_400_BAD_REQUEST)
+
+        log_admin_action(user=request.user, action="settle_usd_item", model_name="OrderItem", object_id=item.pk)
         order = Order.objects.select_related("user", "shipment").prefetch_related(*ORDER_PREFETCH).get(pk=order.pk)
         return Response(AdminOrderSerializer(order).data)
 

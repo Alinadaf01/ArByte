@@ -119,6 +119,11 @@ urlpatterns = [
     path("admin/orders/<int:pk>/address/", orders.AdminOrderUpdateAddressView.as_view(), name="admin-order-update-address"),
     path("admin/orders/<int:pk>/items/<int:item_id>/replace/", orders.AdminOrderReplaceItemView.as_view(), name="admin-order-replace-item"),
     path("admin/orders/<int:pk>/items/<int:item_id>/cost/", orders.AdminOrderItemCostView.as_view(), name="admin-order-item-cost"),
+    path(
+        "admin/orders/<int:pk>/items/<int:item_id>/usd-settlement/",
+        orders.AdminOrderItemUsdSettlementView.as_view(),
+        name="admin-order-item-usd-settlement",
+    ),
     path("admin/orders/<int:pk>/discount-lines/", orders.AdminOrderDiscountLineCreateView.as_view(), name="admin-order-discount-line-create"),
     path("admin/orders/<int:pk>/discount-lines/<int:line_id>/", orders.AdminOrderDiscountLineDeleteView.as_view(), name="admin-order-discount-line-delete"),
     # پیش‌فاکتور (F-01 §۳ — مشتری شرکتی)

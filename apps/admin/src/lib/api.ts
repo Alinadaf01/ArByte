@@ -80,7 +80,10 @@ import type {
 import type { ProformaInvoice } from "@/types/proforma";
 import type {
   MonthlyProfitRow,
+  MonthlyUsdProfitRow,
+  UsdWalletBalances,
   UsdWalletTransaction,
+  WalletBucket,
 } from "@/types/accounting";
 import type {
   MarketingAudienceUser,
@@ -1560,8 +1563,30 @@ export async function setOrderItemCost(
   return parseOrThrow(res, "ثبت بهای تمام‌شده ناموفق بود.");
 }
 
+export async function setOrderItemUsdSettlement(
+  orderId: string,
+  itemId: number,
+  body: {
+    purchasePriceUsd: string;
+    salePriceUsd: string;
+    exchangerTotalUsd: string;
+    exchangerRateToman: number;
+    note?: string;
+  },
+): Promise<AdminOrder> {
+  const res = await authorizedFetch(
+    `/orders/${orderId}/items/${itemId}/usd-settlement/`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    },
+  );
+  return parseOrThrow(res, "ثبت تسویه‌ی دلاری ناموفق بود.");
+}
+
 export async function getUsdWallet(): Promise<{
-  balanceUsd: string;
+  balancesUsd: UsdWalletBalances;
+  totalUsd: string;
   transactions: UsdWalletTransaction[];
 }> {
   return parseOrThrow(
@@ -1572,11 +1597,16 @@ export async function getUsdWallet(): Promise<{
 
 export async function addWalletTransaction(body: {
   action: "buy" | "spend" | "adjust";
+  bucket: WalletBucket;
   amountUsd?: string;
   amountToman?: number;
   deltaUsd?: string;
   note?: string;
-}): Promise<{ balanceUsd: string; transactions: UsdWalletTransaction[] }> {
+}): Promise<{
+  balancesUsd: UsdWalletBalances;
+  totalUsd: string;
+  transactions: UsdWalletTransaction[];
+}> {
   const res = await authorizedFetch("/accounting/wallet/", {
     method: "POST",
     body: JSON.stringify(body),
@@ -1586,7 +1616,9 @@ export async function addWalletTransaction(body: {
 
 export async function getMonthlyProfitReport(): Promise<{
   months: MonthlyProfitRow[];
+  usdMonths: MonthlyUsdProfitRow[];
   walletBalanceUsd: string;
+  walletBalancesUsd: UsdWalletBalances;
 }> {
   return parseOrThrow(
     await authorizedFetch("/accounting/monthly-report/"),

@@ -25,6 +25,7 @@ import {
   saveOrderSerials,
   searchOrderVariants,
   setOrderItemCost,
+  setOrderItemUsdSettlement,
   updateOrderAddress,
   type OrderDocumentKind,
   type OrderVariantSearchRow,
@@ -1038,8 +1039,9 @@ function ItemReplacePanel({
   );
 }
 
-/** درخواست مدیر — بهای تمام‌شده‌ی این قلم (دلاری از دبی یا تومانی از همکار
- * داخلی) برای سود دقیق؛ سینک با گزارش ماهانه‌ی حسابداری. */
+/** درخواست مدیر (اصلاح حسابداری) — این قلم یا کالای تومانی (همکار داخلی،
+ * سود تومانی وارد گزارش ماهانه می‌شود) است یا کالای دلاری (دبی، سود هرگز
+ * تومانی گزارش نمی‌شود — سه عدد دستی، سیستم بین سه کیف پول دلاری می‌پاشد). */
 function ItemCostPanel({
   order,
   item,
@@ -1051,21 +1053,62 @@ function ItemCostPanel({
   colSpan: number;
   onDone: () => void;
 }) {
+  const [mode, setMode] = useState<"TOMAN" | "USD_SETTLEMENT">(
+    item.usdSettlement ? "USD_SETTLEMENT" : "TOMAN",
+  );
+  return (
+    <tr>
+      <td colSpan={colSpan} className="bg-ink-800/40 px-6 py-4">
+        <div className="flex flex-col gap-3">
+          <p className="m-0 text-xs text-slate-400">
+            بهای تمام‌شده‌ی «{item.productName}» — برای سود دقیق این قلم.
+          </p>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={mode === "TOMAN" ? "primary" : "secondary"}
+              onClick={() => setMode("TOMAN")}
+            >
+              تومانی (همکار داخلی)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={mode === "USD_SETTLEMENT" ? "primary" : "secondary"}
+              onClick={() => setMode("USD_SETTLEMENT")}
+            >
+              دلاری (دبی)
+            </Button>
+          </div>
+          {mode === "TOMAN" ? (
+            <ItemTomanCostForm order={order} item={item} onDone={onDone} />
+          ) : (
+            <ItemUsdSettlementForm order={order} item={item} onDone={onDone} />
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+/** کالای تومانی — خرید و فروش هر دو تومانی، سود مستقیم وارد گزارش ماهانه. */
+function ItemTomanCostForm({
+  order,
+  item,
+  onDone,
+}: {
+  order: AdminOrder;
+  item: OrderItem;
+  onDone: () => void;
+}) {
   const toast = useToast();
   const invalidate = useInvalidateOrder(order.id);
   const existing = item.cost;
-  const [currency, setCurrency] = useState<"USD" | "TOMAN">(
-    existing?.currency ?? "USD",
-  );
-  const [costUsd, setCostUsd] = useState(existing?.costUsd ?? "");
-  const [shippingCostUsd, setShippingCostUsd] = useState(
-    existing?.shippingCostUsd ?? "",
-  );
-  const [fxRateToman, setFxRateToman] = useState(
-    existing?.fxRateToman != null ? String(existing.fxRateToman) : "",
-  );
   const [costToman, setCostToman] = useState(
-    existing?.costToman != null ? String(existing.costToman) : "",
+    existing?.currency === "TOMAN" && existing.costToman != null
+      ? String(existing.costToman)
+      : "",
   );
   const [supplierNote, setSupplierNote] = useState(
     existing?.supplierNote ?? "",
@@ -1074,12 +1117,8 @@ function ItemCostPanel({
   const mutation = useMutation({
     mutationFn: () =>
       setOrderItemCost(order.id, item.id, {
-        currency,
-        costUsd: currency === "USD" ? costUsd : undefined,
-        shippingCostUsd:
-          currency === "USD" ? shippingCostUsd || "0" : undefined,
-        fxRateToman: currency === "USD" ? Number(fxRateToman) : undefined,
-        costToman: currency === "TOMAN" ? Number(costToman) : undefined,
+        currency: "TOMAN",
+        costToman: Number(costToman),
         supplierNote: supplierNote || undefined,
       }),
     onSuccess: () => {
@@ -1095,127 +1134,216 @@ function ItemCostPanel({
       ),
   });
 
-  const canSave =
-    currency === "USD"
-      ? Number(costUsd) > 0 && Number(fxRateToman) > 0
-      : Number(costToman) > 0;
-
-  const previewTotalToman =
-    currency === "USD"
-      ? Math.round(
-          ((Number(costUsd) || 0) + (Number(shippingCostUsd) || 0)) *
-            (Number(fxRateToman) || 0),
-        )
-      : Number(costToman) || 0;
+  const canSave = Number(costToman) > 0;
+  const previewTotalToman = Number(costToman) || 0;
   const previewProfit = item.finalPrice - previewTotalToman;
 
   return (
-    <tr>
-      <td colSpan={colSpan} className="bg-ink-800/40 px-6 py-4">
-        <div className="flex flex-col gap-3">
-          <p className="m-0 text-xs text-slate-400">
-            بهای تمام‌شده‌ی «{item.productName}» — برای سود دقیق این قلم در
-            گزارش ماهانه‌ی حسابداری.
-          </p>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant={currency === "USD" ? "primary" : "secondary"}
-              onClick={() => setCurrency("USD")}
+    <>
+      <Input
+        type="number"
+        min={1}
+        dir="ltr"
+        placeholder="هزینه‌ی خرید (تومان)"
+        value={costToman}
+        onChange={(e) => setCostToman(e.target.value)}
+      />
+      <Input
+        placeholder="تأمین‌کننده — نام همکار داخلی (اختیاری)"
+        value={supplierNote}
+        onChange={(e) => setSupplierNote(e.target.value)}
+      />
+      {previewTotalToman > 0 && (
+        <div className="flex justify-between border-t border-white/[0.06] pt-2 text-xs">
+          <span className="text-slate-400">
+            بهای تمام‌شده / سود تومانی پیش‌بینی‌شده
+          </span>
+          <span className="font-bold text-white">
+            {formatPrice(previewTotalToman)} /{" "}
+            <span
+              className={previewProfit >= 0 ? "text-success" : "text-danger"}
             >
-              دلاری (دبی)
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={currency === "TOMAN" ? "primary" : "secondary"}
-              onClick={() => setCurrency("TOMAN")}
-            >
-              تومانی (همکار داخلی)
-            </Button>
-          </div>
-          {currency === "USD" ? (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                dir="ltr"
-                placeholder="هزینه‌ی خرید (دلار)"
-                value={costUsd}
-                onChange={(e) => setCostUsd(e.target.value)}
-              />
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                dir="ltr"
-                placeholder="هزینه‌ی ارسال (دلار) — اختیاری"
-                value={shippingCostUsd}
-                onChange={(e) => setShippingCostUsd(e.target.value)}
-              />
-              <Input
-                type="number"
-                min={1}
-                dir="ltr"
-                placeholder="نرخ تبدیل لحظه‌ی خرید (تومان)"
-                value={fxRateToman}
-                onChange={(e) => setFxRateToman(e.target.value)}
-              />
-            </div>
-          ) : (
-            <Input
-              type="number"
-              min={1}
+              {formatPrice(previewProfit)}
+            </span>
+          </span>
+        </div>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={mutation.isPending}
+          onClick={onDone}
+        >
+          انصراف
+        </Button>
+        <Button
+          size="sm"
+          disabled={!canSave || mutation.isPending}
+          onClick={() => mutation.mutate()}
+        >
+          {mutation.isPending ? "در حال ذخیره…" : "ذخیره‌ی بهای تمام‌شده"}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** درخواست مدیر (اصلاح حسابداری) — کالای دلاری: سه عدد دستی (قیمت خرید،
+ * کل خریداری‌شده از صراف، معادل دلاری قیمت فروش). سود هرگز تومانی گزارش
+ * نمی‌شود؛ سیستم فقط تفریق می‌کند و بین سه کیف پول دلاری می‌پاشد — اصل
+ * سرمایه برای خرید مجدد از دبی، سود دلاری، و باقیمانده‌ی خرد (چون در
+ * ایران دلار خرد خرید‌وفروش نمی‌شود، همیشه گردشده‌تر از نیاز واقعی از
+ * صراف خریداری می‌شود). */
+function ItemUsdSettlementForm({
+  order,
+  item,
+  onDone,
+}: {
+  order: AdminOrder;
+  item: OrderItem;
+  onDone: () => void;
+}) {
+  const toast = useToast();
+  const invalidate = useInvalidateOrder(order.id);
+  const existing = item.usdSettlement;
+  const [purchasePriceUsd, setPurchasePriceUsd] = useState(
+    existing?.purchasePriceUsd ?? "",
+  );
+  const [salePriceUsdRaw, setSalePriceUsd] = useState(
+    existing?.salePriceUsd ?? "",
+  );
+  const [exchangerTotalUsd, setExchangerTotalUsd] = useState(
+    existing?.exchangerTotalUsd ?? "",
+  );
+  const [exchangerRateToman, setExchangerRateToman] = useState(
+    existing?.exchangerRateToman != null
+      ? String(existing.exchangerRateToman)
+      : "",
+  );
+  const [note, setNote] = useState(existing?.note ?? "");
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      setOrderItemUsdSettlement(order.id, item.id, {
+        purchasePriceUsd,
+        salePriceUsd: salePriceUsdRaw,
+        exchangerTotalUsd,
+        exchangerRateToman: Number(exchangerRateToman),
+        note: note || undefined,
+      }),
+    onSuccess: () => {
+      invalidate();
+      toast.showSuccess("تسویه‌ی دلاری ثبت شد.");
+      onDone();
+    },
+    onError: (error: unknown) =>
+      toast.showError(
+        error instanceof Error
+          ? error.message
+          : "ثبت تسویه‌ی دلاری ناموفق بود.",
+      ),
+  });
+
+  const canSave =
+    Number(purchasePriceUsd) > 0 &&
+    Number(salePriceUsdRaw) > 0 &&
+    Number(exchangerTotalUsd) > 0 &&
+    Number(exchangerRateToman) > 0;
+
+  const profitUsd =
+    (Number(salePriceUsdRaw) || 0) - (Number(purchasePriceUsd) || 0);
+  const leftoverUsd =
+    (Number(exchangerTotalUsd) || 0) - (Number(salePriceUsdRaw) || 0);
+
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <Input
+          type="number"
+          min={0}
+          step="0.01"
+          dir="ltr"
+          placeholder="قیمت خرید این کالا (دلار)"
+          value={purchasePriceUsd}
+          onChange={(e) => setPurchasePriceUsd(e.target.value)}
+        />
+        <Input
+          type="number"
+          min={0}
+          step="0.01"
+          dir="ltr"
+          placeholder="معادل دلاری قیمت فروش"
+          value={salePriceUsdRaw}
+          onChange={(e) => setSalePriceUsd(e.target.value)}
+        />
+        <Input
+          type="number"
+          min={0}
+          step="0.01"
+          dir="ltr"
+          placeholder="کل دلار خریداری‌شده از صراف"
+          value={exchangerTotalUsd}
+          onChange={(e) => setExchangerTotalUsd(e.target.value)}
+        />
+        <Input
+          type="number"
+          min={1}
+          dir="ltr"
+          placeholder="نرخ تبدیل صراف (تومان)"
+          value={exchangerRateToman}
+          onChange={(e) => setExchangerRateToman(e.target.value)}
+        />
+      </div>
+      <Input
+        placeholder="یادداشت (اختیاری)"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      {(Number(purchasePriceUsd) > 0 || Number(salePriceUsdRaw) > 0) && (
+        <div className="flex flex-col gap-1 border-t border-white/[0.06] pt-2 text-xs">
+          <div className="flex justify-between">
+            <span className="text-slate-400">سود دلاری (کیف پول سود)</span>
+            <span
+              className={`font-bold ${profitUsd >= 0 ? "text-success" : "text-danger"}`}
               dir="ltr"
-              placeholder="هزینه‌ی خرید (تومان)"
-              value={costToman}
-              onChange={(e) => setCostToman(e.target.value)}
-            />
-          )}
-          <Input
-            placeholder="تأمین‌کننده — مثلاً «دبی» یا نام همکار (اختیاری)"
-            value={supplierNote}
-            onChange={(e) => setSupplierNote(e.target.value)}
-          />
-          {previewTotalToman > 0 && (
-            <div className="flex justify-between border-t border-white/[0.06] pt-2 text-xs">
-              <span className="text-slate-400">
-                بهای تمام‌شده / سود پیش‌بینی‌شده
-              </span>
-              <span className="font-bold text-white">
-                {formatPrice(previewTotalToman)} /{" "}
-                <span
-                  className={
-                    previewProfit >= 0 ? "text-success" : "text-danger"
-                  }
-                >
-                  {formatPrice(previewProfit)}
-                </span>
-              </span>
-            </div>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={mutation.isPending}
-              onClick={onDone}
             >
-              انصراف
-            </Button>
-            <Button
-              size="sm"
-              disabled={!canSave || mutation.isPending}
-              onClick={() => mutation.mutate()}
+              {profitUsd >= 0 ? "+" : ""}
+              {profitUsd.toFixed(2)}$
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-400">
+              باقیمانده‌ی خرد (کیف پول خرد)
+            </span>
+            <span
+              className={`font-bold ${leftoverUsd >= 0 ? "text-brand-300" : "text-danger"}`}
+              dir="ltr"
             >
-              {mutation.isPending ? "در حال ذخیره…" : "ذخیره‌ی بهای تمام‌شده"}
-            </Button>
+              {leftoverUsd >= 0 ? "+" : ""}
+              {leftoverUsd.toFixed(2)}$
+            </span>
           </div>
         </div>
-      </td>
-    </tr>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={mutation.isPending}
+          onClick={onDone}
+        >
+          انصراف
+        </Button>
+        <Button
+          size="sm"
+          disabled={!canSave || mutation.isPending}
+          onClick={() => mutation.mutate()}
+        >
+          {mutation.isPending ? "در حال ذخیره…" : "ذخیره‌ی تسویه‌ی دلاری"}
+        </Button>
+      </div>
+    </>
   );
 }
 
